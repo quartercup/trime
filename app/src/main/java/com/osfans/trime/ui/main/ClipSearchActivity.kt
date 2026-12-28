@@ -17,6 +17,7 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import com.osfans.trime.data.db.ClipTimeUtils
+import com.osfans.trime.ime.core.TrimeInputMethodService
 import kotlinx.coroutines.flow.MutableStateFlow
 import splitties.dimensions.dp
 import splitties.systemservices.inputMethodManager
@@ -43,6 +44,8 @@ object ClipboardSearchState {
     fun clearTimeFilter() {
         timeFilter.value = TimeFilter()
     }
+
+    fun hasPendingReopen(): Boolean = pendingReopenTab != null
 
     fun requestReopenTab(tab: Int, focusBeanId: Int = -1) {
         pendingReopenTab = tab
@@ -89,11 +92,13 @@ class ClipSearchActivity : Activity() {
     private lateinit var endInput: EditText
     private lateinit var presetRow: LinearLayout
     private var returnTab: Int = 0
-    private var selectedPreset: Int = 0 // 0=不限, 1=今天, 2=昨天, 3=近7天, 4=近30天, 5=自定义
+    private var selectedPreset: Int = 0
+    private var closedCleanly = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClipPanelStyle.configureFloatingWindow(this)
+        ClipPanelStyle.registerSystemBack(this) { closeAndReturnToClipboard() }
         returnTab = intent.getIntExtra(EXTRA_TAB, 0)
         val initialQuery = intent.getStringExtra(EXTRA_QUERY) ?: ""
 
@@ -147,15 +152,11 @@ class ClipSearchActivity : Activity() {
             setOnClickListener {
                 ClipboardSearchState.query.value = ""
                 ClipboardSearchState.clearTimeFilter()
-                ClipboardSearchState.requestReopenTab(returnTab)
-                finish()
+                closeAndReturnToClipboard()
             }
         }
         val cancelBtn = ClipPanelStyle.makeActionBtn(this, "取消").apply {
-            setOnClickListener {
-                ClipboardSearchState.requestReopenTab(returnTab)
-                finish()
-            }
+            setOnClickListener { closeAndReturnToClipboard() }
         }
         val searchBtn = ClipPanelStyle.makeActionBtn(this, "查找", primary = true).apply {
             setOnClickListener { applyAndClose() }
@@ -224,8 +225,7 @@ class ClipSearchActivity : Activity() {
 
         setContentView(
             ClipPanelStyle.wrapInFloatingCard(this, content) {
-                ClipboardSearchState.requestReopenTab(returnTab)
-                finish()
+                closeAndReturnToClipboard()
             },
         )
         editText.requestFocus()
@@ -296,12 +296,26 @@ class ClipSearchActivity : Activity() {
             else -> ClipboardSearchState.TimeFilter()
         }
         ClipboardSearchState.timeFilter.value = tf
+        closeAndReturnToClipboard()
+    }
+
+    private fun closeAndReturnToClipboard() {
+        if (closedCleanly) return
+        closedCleanly = true
         ClipboardSearchState.requestReopenTab(returnTab)
+        TrimeInputMethodService.notifySubActivityClosed()
         finish()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        closeAndReturnToClipboard()
     }
 
     override fun onStop() {
         super.onStop()
-        finish()
+        if (!closedCleanly) {
+            closeAndReturnToClipboard()
+        }
     }
 }

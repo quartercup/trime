@@ -475,7 +475,13 @@ class KeyView(
         if (isTop && keyboardView.hideKeySymbol) return
         if (!isTop && keyboardView.hideKeyHint) return
 
-        val textColor = key.getSymbolColor()
+        val rawColor = key.getSymbolColor()
+        val textColor = Color.argb(
+            (Color.alpha(rawColor) * 0.54f).toInt().coerceIn(0, 255),
+            Color.red(rawColor),
+            Color.green(rawColor),
+            Color.blue(rawColor),
+        )
         val textSize = sp(key.symbolTextSize.takeIf { it > 0f } ?: keyboardView.symbolTextSize)
         val offsetX = if (isTop) key.keySymbolOffsetX else key.keyHintOffsetX
         val offsetY = if (isTop) key.keySymbolOffsetY else key.keyHintOffsetY

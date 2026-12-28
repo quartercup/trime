@@ -216,6 +216,7 @@ class KeyboardWindow(di: DI) :
                 .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f))
                 .start()
         }
+        service.syncSystemBackInterceptor()
     }
 
     private fun smartMatchKeyboard(): String {

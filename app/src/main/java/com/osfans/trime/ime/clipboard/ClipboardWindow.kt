@@ -7,12 +7,7 @@ package com.osfans.trime.ime.clipboard
 
 import android.app.AlertDialog
 import android.content.Context
-import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
@@ -20,9 +15,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.osfans.trime.R
@@ -34,6 +28,7 @@ import com.osfans.trime.data.theme.ThemeScope
 import com.osfans.trime.ime.core.InputTabLayout
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.ime.keyboard.CommonKeyboardActionListener
+import com.osfans.trime.ime.keyboard.FastRippleTextView
 import com.osfans.trime.ime.keyboard.KeyboardWindow
 import com.osfans.trime.ime.segments.SegmentsWindow
 import com.osfans.trime.ime.window.BoardWindow
@@ -69,7 +64,10 @@ class ClipboardWindow(
         private const val KEY_SCROLL_OFF_1 = "scroll_off_1"
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_WINDOW_LOCKED = "window_locked"
+        private const val KEY_SPAN_COUNT = "view_span_count"
     }
+
+    override val flushBottom: Boolean = true
 
     private val service: TrimeInputMethodService by instance()
     private val windowManager: BoardWindowManager by instance()
@@ -86,6 +84,7 @@ class ClipboardWindow(
     private var wasAttached = false
 
     private var isWindowLocked: Boolean = false
+    private var spanCount: Int = 1
 
     private val sortOrderFlow = MutableStateFlow(ClipSortOrder.NEWEST)
     private val selectedTagsFlow = MutableStateFlow<Set<String>>(emptySet())
@@ -116,14 +115,18 @@ class ClipboardWindow(
         }
     }
 
+    override fun onSystemBack(): Boolean {
+        if (activeAdapter().batchMode) {
+            exitBatchMode()
+            return true
+        }
+        return false
+    }
+
     private fun makeAdapter(): ClipboardAdapter = object : ClipboardAdapter(scope) {
         override fun onPaste(bean: DatabaseBean) {
             val text = bean.text ?: return
             commitAndMaybeReturn(text)
-        }
-
-        override fun onEditTags(id: Int) {
-            ClipTagActivity.launch(context, id, activeTab())
         }
 
         override fun onPin(id: Int) {
@@ -132,18 +135,6 @@ class ClipboardWindow(
 
         override fun onUnpin(id: Int) {
             service.lifecycleScope.launch { ClipboardHelper.unpin(id) }
-        }
-
-        override fun onMoveUp(id: Int) {
-            service.lifecycleScope.launch { ClipboardHelper.moveByDelta(id, -1) }
-        }
-
-        override fun onMoveDown(id: Int) {
-            service.lifecycleScope.launch { ClipboardHelper.moveByDelta(id, 1) }
-        }
-
-        override fun onMoveToTop(id: Int) {
-            service.lifecycleScope.launch { ClipboardHelper.moveToTop(id) }
         }
 
         override fun onEnterBatch(id: Int) {
@@ -158,20 +149,11 @@ class ClipboardWindow(
             ClipEditActivity.launchClipboard(context, id, activeTab())
         }
 
-        override fun onShare(bean: DatabaseBean) {
-            val text = bean.text ?: return
-            launchTextSharing(text)
-        }
-
         override fun onSegment(bean: DatabaseBean) {
             val text = bean.text ?: return
             windowManager.attachWindow(
                 SegmentsWindow(di, text, sourceBeanId = bean.id, sourceTab = activeTab()),
             )
-        }
-
-        override fun onDelete(id: Int) {
-            service.lifecycleScope.launch { ClipboardHelper.delete(id) }
         }
     }
 
@@ -181,7 +163,7 @@ class ClipboardWindow(
     private val clipboardPage by lazy {
         ClipboardPageUi(context).apply {
             recyclerView.apply {
-                layoutManager = LinearLayoutManager(context)
+                layoutManager = GridLayoutManager(context, spanCount)
                 adapter = clipboardBeansAdapter
                 addOnScrollListener(scrollSaver(0))
             }
@@ -191,7 +173,7 @@ class ClipboardWindow(
     private val tagPageUi by lazy {
         ClipboardPageUi(context).apply {
             recyclerView.apply {
-                layoutManager = LinearLayoutManager(context)
+                layoutManager = GridLayoutManager(context, spanCount)
                 adapter = tagBeansAdapter
                 addOnScrollListener(scrollSaver(1))
             }
@@ -235,7 +217,7 @@ class ClipboardWindow(
     }
 
     private fun saveScrollState(tab: Int, rv: RecyclerView) {
-        val lm = rv.layoutManager as? LinearLayoutManager ?: return
+        val lm = rv.layoutManager as? GridLayoutManager ?: return
         val pos = lm.findFirstVisibleItemPosition()
         if (pos == RecyclerView.NO_POSITION) return
         val top = lm.findViewByPosition(pos)?.top ?: 0
@@ -250,7 +232,19 @@ class ClipboardWindow(
         val pos = statePrefs.getInt(posKey, 0)
         val off = statePrefs.getInt(offKey, 0)
         if (pos > 0 || off != 0) {
-            (rv.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(pos, off)
+            (rv.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(pos, off)
+        }
+    }
+
+    private fun applySpanCount(nextSpan: Int, animate: Boolean = false) {
+        spanCount = nextSpan.coerceIn(1, 3)
+        statePrefs.edit().putInt(KEY_SPAN_COUNT, spanCount).apply()
+        (clipboardPage.recyclerView.layoutManager as? GridLayoutManager)?.spanCount = spanCount
+        (tagListView.layoutManager as? GridLayoutManager)?.spanCount = spanCount
+        clipboardBeansAdapter.setSpanCount(spanCount)
+        tagBeansAdapter.setSpanCount(spanCount)
+        if (::clipboardLayout.isInitialized) {
+            clipboardLayout.setViewSpanCount(spanCount, animate = animate)
         }
     }
 
@@ -263,31 +257,14 @@ class ClipboardWindow(
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
     }
 
-    private fun chipRipple(fill: Int, borderColor: Int? = null): RippleDrawable {
-        val c = scope.colors.keyTextColor
-        val ripple = Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
-        val r = context.dp(4f)
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(fill)
-            if (borderColor != null) {
-                setStroke(context.dp(1), borderColor)
-            }
-        }
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(ripple), bg, mask)
-    }
-
     private fun rebuildTagChips(allTags: List<String>, selected: Set<String>) {
         if (!::tagChipsRow.isInitialized) return
         tagChipsRow.removeAllViews()
+        val r = context.dp(4f)
+        val rippleColor = scope.colors.keyTextColor
+        val strokeW = context.dp(1)
 
-        val allChip = TextView(context).apply {
+        val allChip = FastRippleTextView(context).apply {
             text = if (allTags.isEmpty()) "暂无标签" else "全部"
             textSize = 12f
             setPadding(context.dp(9), context.dp(4), context.dp(9), context.dp(4))
@@ -295,9 +272,12 @@ class ClipboardWindow(
             setTextColor(
                 if (active) scope.colors.hilitedCandidateTextColor else scope.colors.offKeyTextColor,
             )
-            background = chipRipple(
-                if (active) scope.colors.hilitedKeyBackColor else scope.colors.keyBackColor,
-                if (active) scope.colors.labelColor else null,
+            applyFastRippleSurface(
+                fillColor = if (active) scope.colors.hilitedKeyBackColor else scope.colors.keyBackColor,
+                rippleColor = rippleColor,
+                cornerRadiusPx = r,
+                borderColor = if (active) scope.colors.labelColor else null,
+                borderWidthPx = if (active) strokeW else 0,
             )
             setOnClickListener {
                 selectedTagsFlow.value = emptySet()
@@ -313,16 +293,19 @@ class ClipboardWindow(
 
         allTags.forEach { tag ->
             val active = selected.any { it.equals(tag, ignoreCase = true) }
-            val chip = TextView(context).apply {
+            val chip = FastRippleTextView(context).apply {
                 text = "#$tag"
                 textSize = 12f
                 setPadding(context.dp(9), context.dp(4), context.dp(9), context.dp(4))
                 setTextColor(
                     if (active) scope.colors.hilitedCandidateTextColor else scope.colors.keyTextColor,
                 )
-                background = chipRipple(
-                    if (active) scope.colors.hilitedKeyBackColor else scope.colors.keyBackColor,
-                    if (active) scope.colors.labelColor else null,
+                applyFastRippleSurface(
+                    fillColor = if (active) scope.colors.hilitedKeyBackColor else scope.colors.keyBackColor,
+                    rippleColor = rippleColor,
+                    cornerRadiusPx = r,
+                    borderColor = if (active) scope.colors.labelColor else null,
+                    borderWidthPx = if (active) strokeW else 0,
                 )
                 setOnClickListener {
                     val next = selectedTagsFlow.value.toMutableSet()
@@ -341,12 +324,12 @@ class ClipboardWindow(
         }
 
         // 自动打标规则入口
-        val rulesChip = TextView(context).apply {
+        val rulesChip = FastRippleTextView(context).apply {
             text = "⚙ 自动规则"
             textSize = 12f
             setPadding(context.dp(9), context.dp(4), context.dp(9), context.dp(4))
             setTextColor(scope.colors.labelColor)
-            background = chipRipple(scope.colors.offKeyBackColor)
+            applyFastRippleSurface(scope.colors.offKeyBackColor, rippleColor, r)
             setOnClickListener {
                 ClipAutoTagRulesActivity.launch(context, activeTab())
             }
@@ -366,6 +349,7 @@ class ClipboardWindow(
         if (initialId != null) {
             adapter.toggleSelect(initialId)
         }
+        clipboardLayout.setBatchActive(true, animate = true)
         clipboardLayout.setBarVisible(clipboardLayout.batchBar, true)
         clipboardLayout.batchPasteOptionsBar.visibility = View.GONE
         updateBatchBarState()
@@ -375,6 +359,7 @@ class ClipboardWindow(
         clipboardBeansAdapter.setBatchMode(false)
         tagBeansAdapter.setBatchMode(false)
         if (::clipboardLayout.isInitialized) {
+            clipboardLayout.setBatchActive(false, animate = true)
             clipboardLayout.setBarVisible(clipboardLayout.batchBar, false)
             clipboardLayout.setBarVisible(clipboardLayout.batchPasteOptionsBar, false)
         }
@@ -441,6 +426,11 @@ class ClipboardWindow(
         isWindowLocked = statePrefs.getBoolean(KEY_WINDOW_LOCKED, false)
         setWindowLocked(isWindowLocked)
 
+        spanCount = statePrefs.getInt(KEY_SPAN_COUNT, 1).coerceIn(1, 3)
+        setViewSpanCount(spanCount)
+        clipboardBeansAdapter.setSpanCount(spanCount)
+        tagBeansAdapter.setSpanCount(spanCount)
+
         clipboardPagesAdapter = object : RecyclerView.Adapter<PageVH>() {
             override fun getItemCount(): Int = 2
             override fun getItemViewType(position: Int): Int = position
@@ -459,7 +449,7 @@ class ClipboardWindow(
                 object : ViewPager2.OnPageChangeCallback() {
                     override fun onPageSelected(position: Int) {
                         statePrefs.edit().putInt(KEY_LAST_TAB, position).apply()
-                        exitBatchMode()
+                        if (activeAdapter().batchMode) exitBatchMode()
                     }
                 },
             )
@@ -478,18 +468,15 @@ class ClipboardWindow(
             cycleSortOrder()
         }
 
-        // 顶部栏：搜索 | 撤销 | 重做 | 退格 | 换行
+        // 顶部栏 4 键：撤回 | 重做 | 退格 | 换行
         titleUi.apply {
             tabLayout.onConfigureTab(viewPager) { tabUi, position ->
                 configureTab(tabUi, position)
             }
-            searchButton.setOnClickListener {
-                ClipboardSearchState.launch(context, activeTab())
-            }
-            undoButton.setOnClickListener {
+            undoButton.onClick = {
                 sendCtrlKey(KeyEvent.KEYCODE_Z, shift = false)
             }
-            redoButton.setOnClickListener {
+            redoButton.onClick = {
                 sendCtrlKey(KeyEvent.KEYCODE_Z, shift = true)
             }
             backspaceButton.onClick = {
@@ -501,11 +488,14 @@ class ClipboardWindow(
             }
         }
 
-        // 右侧竖列工具栏：固定窗口 | 回顶部 | 排序 | 批量 | 清空
+        // 右侧竖列工具栏：固定 | 搜索 | 回顶 | 视图(1/2/3列) | 排序 | 多选(双勾) | 清空
         railLockBtn.onClick = {
             isWindowLocked = !isWindowLocked
             statePrefs.edit().putBoolean(KEY_WINDOW_LOCKED, isWindowLocked).apply()
             setWindowLocked(isWindowLocked, animate = true)
+        }
+        railSearchBtn.onClick = {
+            ClipboardSearchState.launch(context, activeTab())
         }
         railTopBtn.onClick = {
             activeRecycler().smoothScrollToPosition(0)
@@ -513,6 +503,10 @@ class ClipboardWindow(
                 .putInt(if (activeTab() == 0) KEY_SCROLL_POS_0 else KEY_SCROLL_POS_1, 0)
                 .putInt(if (activeTab() == 0) KEY_SCROLL_OFF_0 else KEY_SCROLL_OFF_1, 0)
                 .apply()
+        }
+        railViewBtn.onClick = {
+            val next = if (spanCount >= 3) 1 else spanCount + 1
+            applySpanCount(next, animate = true)
         }
         railSortBtn.onClick = {
             cycleSortOrder()
@@ -540,7 +534,7 @@ class ClipboardWindow(
             ClipBatchPasteActivity.launch(context, ids.toIntArray(), activeTab())
         }
 
-        // 批量操作栏：全选 | 加标签 | 置顶 | 粘贴 | 删除 | 完成
+        // 批量操作栏（贴底，无完成按钮，点灭多选退出）：全选 | 加标签 | 置顶 | 粘贴 | 删除
         batchSelectAllBtn.setOnClickListener {
             val adapter = activeAdapter()
             val allIds = adapter.currentList.map { it.id }
@@ -597,27 +591,12 @@ class ClipboardWindow(
                 .create()
             service.showDialog(dialog)
         }
-
-        batchDoneBtn.setOnClickListener {
-            exitBatchMode()
-        }
     }
 
     private fun cycleSortOrder() {
         val next = sortOrderFlow.value.next()
         sortOrderFlow.value = next
         statePrefs.edit().putInt(KEY_SORT_ORDER, next.ordinal).apply()
-    }
-
-    private fun launchTextSharing(text: String) {
-        val target = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        val chooser = Intent.createChooser(target, null).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        service.startActivity(chooser)
     }
 
     private fun promptDeleteAll(action: suspend () -> Unit) {
@@ -656,7 +635,7 @@ class ClipboardWindow(
         if (idx < 0) return false
         pendingFocusBeanId = -1
         adapter.setFocusedBean(targetId)
-        (rv.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(idx, context.dp(12))
+        (rv.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(idx, context.dp(12))
         rv.postDelayed({ adapter.setFocusedBean(-1) }, 1800L)
         return true
     }
@@ -742,8 +721,6 @@ class ClipboardWindow(
         saveScrollState(0, clipboardPage.recyclerView)
         saveScrollState(1, tagListView)
         exitBatchMode()
-        clipboardBeansAdapter.dismissPopupMenu()
-        tagBeansAdapter.dismissPopupMenu()
         dataJob?.cancel()
     }
 

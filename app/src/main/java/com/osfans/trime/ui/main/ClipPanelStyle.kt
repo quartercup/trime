@@ -40,6 +40,18 @@ object ClipPanelStyle {
         }
     }
 
+    fun registerSystemBack(activity: Activity, onBack: () -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                ) {
+                    onBack()
+                }
+            }
+        }
+    }
+
     fun wrapInFloatingCard(
         activity: Activity,
         content: View,

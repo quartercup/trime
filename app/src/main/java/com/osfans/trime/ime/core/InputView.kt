@@ -171,6 +171,34 @@ class InputView(
             return dp(value)
         }
 
+    private var currentKeyboardBaseHeight: Int = 0
+    private var currentFlushBottom: Boolean = false
+
+    private fun applyWindowHeight() {
+        val pad = keyboardBottomPaddingPx
+        bottomPaddingSpace.updateLayoutParams {
+            height = if (currentFlushBottom) 0 else pad
+        }
+        if (currentKeyboardBaseHeight > 0) {
+            windowManager.view.updateLayoutParams {
+                height = if (currentFlushBottom) currentKeyboardBaseHeight + pad else currentKeyboardBaseHeight
+            }
+        }
+    }
+
+    fun shouldInterceptSystemBack(): Boolean = windowManager.shouldInterceptSystemBack()
+
+    fun handleSystemBack(): Boolean = windowManager.handleSystemBack()
+
+    fun reopenClipboardIfRequested(): Boolean {
+        val reopen = ClipboardSearchState.consumeReopenRequest() ?: return false
+        windowManager.attachWindow(
+            ClipboardWindow(di, initialTab = reopen.first, focusBeanId = reopen.second),
+            recordHistory = false,
+        )
+        return true
+    }
+
     val keyboardView: View
 
     /** Restyles colors after a scheme switch without rebuilding the view tree. */
@@ -192,6 +220,12 @@ class InputView(
         windowManager.cacheResidentWindow(liquidWindow)
         windowManager.cacheResidentWindow(symbolPanelWindow)
         windowManager.cacheResidentWindow(emojiPanelWindow)
+        windowManager.onWindowChanged = { win ->
+            currentFlushBottom = win.flushBottom
+            applyWindowHeight()
+            service.syncSystemBackInterceptor()
+        }
+
         // show KeyboardWindow by default
         windowManager.attachWindow(KeyboardWindow)
 
@@ -249,9 +283,8 @@ class InputView(
         updateWindowViewHeightJob =
             service.lifecycleScope.launch {
                 keyboardWindow.currentKeyboardHeight.collect {
-                    windowManager.view.updateLayoutParams {
-                        height = it
-                    }
+                    currentKeyboardBaseHeight = it
+                    applyWindowHeight()
                 }
             }
 
@@ -282,9 +315,7 @@ class InputView(
     }
 
     private fun updateKeyboardSize() {
-        bottomPaddingSpace.updateLayoutParams {
-            height = keyboardBottomPaddingPx
-        }
+        applyWindowHeight()
         val sidePadding = keyboardSidePaddingPx
         val unset = LayoutParams.UNSET
         if (sidePadding == 0) {

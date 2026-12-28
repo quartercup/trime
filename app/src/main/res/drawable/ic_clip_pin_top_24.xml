@@ -4,8 +4,8 @@
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="?attr/colorControlNormal">
-    <!-- 置顶：顶部横杠 + 向上箭头 -->
+    <!-- 置顶：顶部实心横杠 + 实心向上箭头 (Material vertical_align_top) -->
     <path
         android:fillColor="@android:color/white"
-        android:pathData="M4,4h16v2H4V4zM12,8l-5.5,5.5 1.42,1.42L11,11.83V20h2v-8.17l3.08,3.09 1.42,-1.42L12,8z" />
+        android:pathData="M4,3v2h16V3H4zM8,11h3v10h2V11h3l-4,-4 -4,4z" />
 </vector>

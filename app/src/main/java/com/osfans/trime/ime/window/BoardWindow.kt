@@ -45,6 +45,12 @@ sealed class BoardWindow(override val di: DI) : DIAware {
      */
     abstract fun onDetached()
 
+    /** When true, window expands into bottom keyboard padding so bottom bar / rail sits flush at the bottom edge. */
+    open val flushBottom: Boolean = false
+
+    /** Called on Android system side-swipe/back gesture. Return true if consumed. */
+    open fun onSystemBack(): Boolean = false
+
     /**
      * Restyles colors after a scheme switch; subclasses with color-carrying
      * views re-read the current scope here (see InputView.refreshColors).

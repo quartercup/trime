@@ -86,6 +86,8 @@ class EmojiPanelWindow(di: DI) :
 
     override val showTitle = false
 
+    override val flushBottom = true
+
     override val key: ResidentWindow.Key
         get() = EmojiPanelWindow
 
@@ -340,7 +342,7 @@ class EmojiPanelWindow(di: DI) :
         bottomBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(6), context.dp(3), context.dp(6), context.dp(3))
+            setPadding(context.dp(6), context.dp(4), context.dp(6), context.dp(4))
             add(
                 returnBtn,
                 LinearLayout.LayoutParams(context.dp(52), matchParent).apply {
@@ -354,7 +356,7 @@ class EmojiPanelWindow(di: DI) :
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(scope.colors.keyboardBackColor)
             add(gridContainer, LinearLayout.LayoutParams(matchParent, 0, 1f))
-            add(bottomBar, LinearLayout.LayoutParams(matchParent, context.dp(40)))
+            add(bottomBar, LinearLayout.LayoutParams(matchParent, context.dp(38)))
         }
 
         applySelection()
@@ -516,10 +518,10 @@ class EmojiPanelWindow(di: DI) :
         rootLayout.setBackgroundColor(scope.colors.keyboardBackColor)
         bottomBar.setBackgroundColor(scope.colors.offKeyBackColor)
         returnText.setTextColor(scope.colors.keyTextColor)
-        returnBtn.background = roundedRipple(
+        returnBtn.applyFastRippleSurface(
             scope.colors.keyBackColor,
-            rippleTint(),
-            context.dp(8f),
+            scope.colors.keyTextColor,
+            context.dp(4f),
         )
         val bsBg = Color.argb(
             215,
@@ -527,7 +529,7 @@ class EmojiPanelWindow(di: DI) :
             Color.green(scope.colors.keyBackColor),
             Color.blue(scope.colors.keyBackColor),
         )
-        floatingBsBtn.background = roundedRipple(bsBg, rippleTint(), context.dp(16f))
+        floatingBsBtn.applyFastRippleSurface(bsBg, scope.colors.keyTextColor, context.dp(16f))
         floatingBsIcon.setColorFilter(scope.colors.keyTextColor)
         updateTopBarColors()
         subTabAdapter.notifyDataSetChanged()
@@ -573,10 +575,10 @@ class EmojiPanelWindow(di: DI) :
             holder.label.setTextColor(
                 if (active) scope.colors.hilitedCandidateTextColor else scope.colors.offKeyTextColor,
             )
-            holder.container.background = roundedRipple(
+            holder.container.applyFastRippleSurface(
                 if (active) scope.colors.hilitedKeyBackColor else Color.TRANSPARENT,
-                rippleTint(),
-                context.dp(10f),
+                scope.colors.keyTextColor,
+                context.dp(4f),
             )
             holder.container.onClick = {
                 if (mode == Mode.EMOJI) {
@@ -633,10 +635,10 @@ class EmojiPanelWindow(di: DI) :
                 lp.setMargins(0, 0, 0, 0)
                 holder.text.textSize = 23f
                 holder.text.setPadding(0, 0, 0, 0)
-                holder.frame.background = roundedRipple(
+                holder.frame.applyFastRippleSurface(
                     Color.TRANSPARENT,
-                    rippleTint(),
-                    context.dp(8f),
+                    scope.colors.keyTextColor,
+                    context.dp(4f),
                 )
             } else {
                 val m = context.dp(2)
@@ -644,10 +646,10 @@ class EmojiPanelWindow(di: DI) :
                 lp.setMargins(m, m, m, m)
                 holder.text.textSize = 14f
                 holder.text.setPadding(context.dp(6), context.dp(2), context.dp(6), context.dp(2))
-                holder.frame.background = roundedRipple(
+                holder.frame.applyFastRippleSurface(
                     scope.colors.keyBackColor,
-                    rippleTint(),
-                    context.dp(6f),
+                    scope.colors.keyTextColor,
+                    context.dp(4f),
                 )
             }
             holder.frame.layoutParams = lp

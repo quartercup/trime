@@ -94,8 +94,9 @@ class SegmentsUi(override val ctx: Context, private val scope: ThemeScope) : Ui 
     /** Restyles the toolbar buttons after a scheme switch. */
     fun refreshColors() {
         val tint = scope.colors.candidateTextColor
+        val r = ctx.dp(4f)
         listOf(undoButton, redoButton, backspaceButton, enterButton).forEach { btn ->
-            btn.background = iconRipple()
+            btn.applyFastRippleSurface(Color.TRANSPARENT, scope.colors.keyTextColor, r)
             btn.findViewWithTag<ImageView>("icon")?.imageTintList = ColorStateList.valueOf(tint)
         }
     }

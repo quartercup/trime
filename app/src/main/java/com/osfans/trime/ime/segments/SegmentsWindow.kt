@@ -127,6 +127,8 @@ class SegmentsWindow(
         return false
     }
 
+    override fun onSystemBack(): Boolean = onBackClick()
+
     private fun onSelectionChanged() {
         val joined = adapter.joinedSegments
         service.updateComposingText(joined)

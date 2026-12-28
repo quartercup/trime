@@ -14,6 +14,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -23,6 +24,7 @@ import com.osfans.trime.data.db.ClipTimeUtils
 import com.osfans.trime.data.db.ClipboardHelper
 import com.osfans.trime.data.db.CollectionHelper
 import com.osfans.trime.data.db.DatabaseBean
+import com.osfans.trime.ime.core.TrimeInputMethodService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -37,17 +39,21 @@ class ClipEditActivity : Activity() {
     private var clipType: String? = null
     private var returnTab: Int = 0
     private var currentBean: DatabaseBean? = null
+    private var navigatingToChild = false
+    private var closedCleanly = false
 
     private lateinit var metaView: TextView
     private lateinit var editText: EditText
     private lateinit var tagsRow: LinearLayout
-    private lateinit var inlineRenameRow: LinearLayout
-    private lateinit var inlineRenameInput: EditText
-    private var renamingOldTag: String? = null
+    private lateinit var inlineTagRow: LinearLayout
+    private lateinit var inlineTagInput: EditText
+    private lateinit var inlineConfirmBtn: TextView
+    private var renamingOldTag: String? = null // null 表示新增标签模式，非 null 表示重命名模式
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClipPanelStyle.configureFloatingWindow(this)
+        ClipPanelStyle.registerSystemBack(this) { closeAndReturn() }
 
         val titleView = ClipPanelStyle.makeTitle(this, "预览与编辑")
         metaView = ClipPanelStyle.makeSubLabel(this, "")
@@ -80,7 +86,7 @@ class ClipEditActivity : Activity() {
             )
         }
 
-        val tagHint = ClipPanelStyle.makeSubLabel(this, "标签预览（长按标签可编辑或删除）")
+        val tagHint = ClipPanelStyle.makeSubLabel(this, "标签预览（点 + 直接添加，长按标签可编辑或删除）")
         tagsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -90,24 +96,34 @@ class ClipEditActivity : Activity() {
             addView(tagsRow)
         }
 
-        // 长按标签重命名内联输入行（避免弹出原生弹窗）
-        inlineRenameInput = ClipPanelStyle.makeEditText(this, "输入新标签名…", singleLine = true)
-        val inlineSaveBtn = ClipPanelStyle.makeActionBtn(this, "确定", primary = true).apply {
-            setOnClickListener { confirmInlineRename() }
+        // 内联添加 / 重命名标签输入行
+        inlineTagInput = ClipPanelStyle.makeEditText(this, "输入标签名…", singleLine = true).apply {
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    confirmInlineTagAction()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        inlineConfirmBtn = ClipPanelStyle.makeActionBtn(this, "添加", primary = true).apply {
+            setOnClickListener { confirmInlineTagAction() }
         }
         val inlineCancelBtn = ClipPanelStyle.makeActionBtn(this, "取消").apply {
             setOnClickListener {
                 renamingOldTag = null
-                inlineRenameRow.visibility = View.GONE
+                inlineTagRow.visibility = View.GONE
             }
         }
-        inlineRenameRow = LinearLayout(this).apply {
+        inlineTagRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            addView(inlineRenameInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(inlineTagInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(
-                inlineSaveBtn,
+                inlineConfirmBtn,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     leftMargin = dp(6)
                 },
@@ -123,7 +139,13 @@ class ClipEditActivity : Activity() {
         val manageTagsBtn = ClipPanelStyle.makeActionBtn(this, "编辑标签").apply {
             setOnClickListener {
                 if (beanId >= 0) {
-                    ClipTagActivity.launch(this@ClipEditActivity, beanId, returnTab)
+                    navigatingToChild = true
+                    ClipTagActivity.launch(
+                        this@ClipEditActivity,
+                        beanId,
+                        returnTab,
+                        returnToEditBeanId = beanId,
+                    )
                     finish()
                 }
             }
@@ -174,7 +196,7 @@ class ClipEditActivity : Activity() {
                 ).apply { topMargin = dp(6) },
             )
             addView(
-                inlineRenameRow,
+                inlineTagRow,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -208,13 +230,30 @@ class ClipEditActivity : Activity() {
 
     private fun renderTags(bean: DatabaseBean) {
         tagsRow.removeAllViews()
+
+        // 直接添加标签按钮（始终置前）
+        val addChip = ClipPanelStyle.makeChip(this, "+ 添加标签").apply {
+            setTextColor(ClipPanelStyle.ACCENT)
+            setOnClickListener {
+                renamingOldTag = null
+                inlineTagInput.hint = "输入新标签（逗号/空格可一次添多个）"
+                inlineTagInput.setText("")
+                inlineConfirmBtn.text = "添加"
+                inlineTagRow.visibility = View.VISIBLE
+                inlineTagInput.requestFocus()
+                inlineTagInput.post { inputMethodManager.showSoftInput(inlineTagInput, 0) }
+            }
+        }
+        tagsRow.addView(
+            addChip,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { rightMargin = dp(6) },
+        )
+
         val manual = bean.manualTagList()
         val auto = bean.autoTagList().filterNot { a -> manual.any { it.equals(a, ignoreCase = true) } }
-        if (manual.isEmpty() && auto.isEmpty()) {
-            val empty = ClipPanelStyle.makeSubLabel(this, "暂无标签，点击下方「编辑标签」添加")
-            tagsRow.addView(empty)
-            return
-        }
         manual.forEach { tag ->
             val chip = ClipPanelStyle.makeChip(this, "#$tag", active = true).apply {
                 setOnLongClickListener { v ->
@@ -252,15 +291,19 @@ class ClipEditActivity : Activity() {
         if (!isAuto) {
             popup.menu.add("编辑标签名").setOnMenuItemClickListener {
                 renamingOldTag = tag
-                inlineRenameInput.setText(tag)
-                inlineRenameInput.setSelection(tag.length)
-                inlineRenameRow.visibility = View.VISIBLE
-                inlineRenameInput.requestFocus()
+                inlineTagInput.hint = "输入新标签名…"
+                inlineTagInput.setText(tag)
+                inlineTagInput.setSelection(tag.length)
+                inlineConfirmBtn.text = "确定"
+                inlineTagRow.visibility = View.VISIBLE
+                inlineTagInput.requestFocus()
+                inlineTagInput.post { inputMethodManager.showSoftInput(inlineTagInput, 0) }
                 true
             }
         } else {
             popup.menu.add("管理自动标签规则").setOnMenuItemClickListener {
-                ClipAutoTagRulesActivity.launch(this, returnTab)
+                navigatingToChild = true
+                ClipAutoTagRulesActivity.launch(this, returnTab, returnToEditBeanId = beanId)
                 finish()
                 true
             }
@@ -275,14 +318,22 @@ class ClipEditActivity : Activity() {
         popup.show()
     }
 
-    private fun confirmInlineRename() {
-        val old = renamingOldTag ?: return
-        val next = inlineRenameInput.text?.toString()?.trim() ?: return
-        if (next.isEmpty()) return
+    private fun confirmInlineTagAction() {
+        val raw = inlineTagInput.text?.toString()?.trim() ?: return
+        if (raw.isEmpty() || beanId < 0) return
+        val old = renamingOldTag
         scope.launch {
-            ClipboardHelper.renameManualTagOnItem(beanId, old, next)
+            if (old != null) {
+                ClipboardHelper.renameManualTagOnItem(beanId, old, raw)
+            } else {
+                val parsed = DatabaseBean.parseTagString(raw)
+                if (parsed.isNotEmpty()) {
+                    ClipboardHelper.addManualTagsToIds(listOf(beanId), parsed)
+                }
+            }
             renamingOldTag = null
-            inlineRenameRow.visibility = View.GONE
+            inlineTagInput.setText("")
+            inlineTagRow.visibility = View.GONE
             reloadBeanTags()
         }
     }
@@ -306,10 +357,18 @@ class ClipEditActivity : Activity() {
     }
 
     private fun closeAndReturn() {
+        if (closedCleanly) return
+        closedCleanly = true
         if (clipType == FROM_CLIPBOARD) {
             ClipboardSearchState.requestReopenTab(returnTab, focusBeanId = beanId)
+            TrimeInputMethodService.notifySubActivityClosed()
         }
         finish()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        closeAndReturn()
     }
 
     private fun setBean(bean: DatabaseBean) {
@@ -324,6 +383,8 @@ class ClipEditActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        navigatingToChild = false
+        closedCleanly = false
         processIntent(intent)
     }
 
@@ -348,7 +409,9 @@ class ClipEditActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        finish()
+        if (!navigatingToChild && !closedCleanly) {
+            closeAndReturn()
+        }
     }
 
     override fun onDestroy() {

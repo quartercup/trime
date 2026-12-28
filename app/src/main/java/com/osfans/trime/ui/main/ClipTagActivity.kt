@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.osfans.trime.data.db.ClipboardHelper
 import com.osfans.trime.data.db.DatabaseBean
+import com.osfans.trime.ime.core.TrimeInputMethodService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -31,12 +32,19 @@ class ClipTagActivity : Activity() {
         const val EXTRA_BEAN_ID = "clip_tag_bean_id"
         const val EXTRA_BEAN_IDS = "clip_tag_bean_ids"
         const val EXTRA_TAB = "clip_tag_tab"
+        const val EXTRA_RETURN_TO_EDIT_ID = "clip_tag_return_edit_id"
 
-        fun launch(context: Context, beanId: Int, returnTab: Int) {
+        fun launch(
+            context: Context,
+            beanId: Int,
+            returnTab: Int,
+            returnToEditBeanId: Int = -1,
+        ) {
             val intent = Intent(context, ClipTagActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(EXTRA_BEAN_ID, beanId)
                 putExtra(EXTRA_TAB, returnTab)
+                putExtra(EXTRA_RETURN_TO_EDIT_ID, returnToEditBeanId)
             }
             context.startActivity(intent)
         }
@@ -55,16 +63,27 @@ class ClipTagActivity : Activity() {
     private var beanId: Int = -1
     private var batchBeanIds: IntArray? = null
     private var returnTab: Int = 0
-    private lateinit var editText: EditText
+    private var returnToEditBeanId: Int = -1
+    private var navigatingToChild = false
+    private var closedCleanly = false
+
+    private val selectedTags = mutableListOf<String>()
+    private var allExistingTags: List<String> = emptyList()
+
+    private lateinit var newTagInput: EditText
+    private lateinit var selectedChipsRow: LinearLayout
     private lateinit var autoTagInfo: TextView
     private lateinit var existingChipsRow: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClipPanelStyle.configureFloatingWindow(this)
+        ClipPanelStyle.registerSystemBack(this) { closeAndReturnToParent() }
+
         beanId = intent.getIntExtra(EXTRA_BEAN_ID, -1)
         batchBeanIds = intent.getIntArrayExtra(EXTRA_BEAN_IDS)
         returnTab = intent.getIntExtra(EXTRA_TAB, 0)
+        returnToEditBeanId = intent.getIntExtra(EXTRA_RETURN_TO_EDIT_ID, -1)
 
         val isBatch = batchBeanIds != null && batchBeanIds!!.isNotEmpty()
         val title = ClipPanelStyle.makeTitle(
@@ -73,26 +92,50 @@ class ClipTagActivity : Activity() {
         )
         val hintLabel = ClipPanelStyle.makeSubLabel(
             this,
-            if (isBatch) "输入的标签将追加到所有选中条目（多个用逗号或空格分隔）" else "手动标签与自动标签分离，不会互相覆盖（多个用逗号或空格分隔）",
+            if (isBatch) "输入新标签点「+ 添加」或点下方已有标签" else "手动标签与自动标签分离，绝不互相覆盖",
         )
 
-        editText = ClipPanelStyle.makeEditText(this, "如：工作, 快递, 账号", singleLine = true).apply {
+        newTagInput = ClipPanelStyle.makeEditText(this, "输入新标签名…", singleLine = true).apply {
             imeOptions = EditorInfo.IME_ACTION_DONE
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    saveAndClose()
+                    addTypedTags()
                     true
                 } else {
                     false
                 }
             }
         }
+        val addTagBtn = ClipPanelStyle.makeActionBtn(this, "+ 添加", primary = true).apply {
+            setOnClickListener { addTypedTags() }
+        }
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(newTagInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                addTagBtn,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = dp(6)
+                },
+            )
+        }
+
+        val selectedLabel = ClipPanelStyle.makeSubLabel(this, "已选手动标签（点击可移除）：")
+        selectedChipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val selectedScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(selectedChipsRow)
+        }
 
         autoTagInfo = ClipPanelStyle.makeSubLabel(this, "").apply {
             visibility = View.GONE
         }
 
-        val quickLabel = ClipPanelStyle.makeSubLabel(this, "点击已有标签快速添加/切换：")
+        val quickLabel = ClipPanelStyle.makeSubLabel(this, "已有标签（点击添加/切换）：")
         existingChipsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -104,15 +147,13 @@ class ClipTagActivity : Activity() {
 
         val rulesBtn = ClipPanelStyle.makeActionBtn(this, "自动规则").apply {
             setOnClickListener {
-                ClipAutoTagRulesActivity.launch(this@ClipTagActivity, returnTab)
+                navigatingToChild = true
+                ClipAutoTagRulesActivity.launch(this@ClipTagActivity, returnTab, returnToEditBeanId = returnToEditBeanId)
                 finish()
             }
         }
         val cancelBtn = ClipPanelStyle.makeActionBtn(this, "取消").apply {
-            setOnClickListener {
-                ClipboardSearchState.requestReopenTab(returnTab, focusBeanId = beanId)
-                finish()
-            }
+            setOnClickListener { closeAndReturnToParent() }
         }
         val saveBtn = ClipPanelStyle.makeActionBtn(this, "保存", primary = true).apply {
             setOnClickListener { saveAndClose() }
@@ -142,11 +183,25 @@ class ClipTagActivity : Activity() {
                 ).apply { topMargin = dp(3) },
             )
             addView(
-                editText,
+                inputRow,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ).apply { topMargin = dp(8) },
+            )
+            addView(
+                selectedLabel,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) },
+            )
+            addView(
+                selectedScroll,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(4) },
             )
             addView(
                 autoTagInfo,
@@ -160,14 +215,14 @@ class ClipTagActivity : Activity() {
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(10) },
+                ).apply { topMargin = dp(8) },
             )
             addView(
                 chipScroll,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(6) },
+                ).apply { topMargin = dp(4) },
             )
             addView(
                 btnRow,
@@ -180,45 +235,63 @@ class ClipTagActivity : Activity() {
 
         setContentView(
             ClipPanelStyle.wrapInFloatingCard(this, content) {
-                ClipboardSearchState.requestReopenTab(returnTab, focusBeanId = beanId)
-                finish()
+                closeAndReturnToParent()
             },
         )
         loadData()
-        editText.requestFocus()
-        editText.post { inputMethodManager.showSoftInput(editText, 0) }
+        newTagInput.requestFocus()
+        newTagInput.post { inputMethodManager.showSoftInput(newTagInput, 0) }
     }
 
-    private fun loadData() {
-        scope.launch {
-            if (batchBeanIds == null && beanId >= 0) {
-                val bean = ClipboardHelper.get(beanId)
-                val manualTags = bean?.manualTagList() ?: emptyList()
-                val formatted = manualTags.joinToString(", ")
-                editText.setText(formatted)
-                editText.setSelection(formatted.length)
-
-                val autoTags = bean?.autoTagList() ?: emptyList()
-                if (autoTags.isNotEmpty()) {
-                    autoTagInfo.text = "自动标签（独立保存）：" + autoTags.joinToString(" ") { "#$it" }
-                    autoTagInfo.visibility = View.VISIBLE
-                }
+    private fun addTypedTags() {
+        val raw = newTagInput.text?.toString() ?: ""
+        val parsed = DatabaseBean.parseTagString(raw)
+        if (parsed.isEmpty()) return
+        parsed.forEach { t ->
+            if (selectedTags.none { it.equals(t, ignoreCase = true) }) {
+                selectedTags.add(t)
             }
+        }
+        newTagInput.setText("")
+        renderChips()
+    }
 
-            val allTags = ClipboardHelper.getAllTags()
-            existingChipsRow.removeAllViews()
-            allTags.forEach { tag ->
-                val chip = ClipPanelStyle.makeChip(this@ClipTagActivity, "#$tag").apply {
+    private fun renderChips() {
+        selectedChipsRow.removeAllViews()
+        if (selectedTags.isEmpty()) {
+            selectedChipsRow.addView(ClipPanelStyle.makeSubLabel(this, "（尚未选择标签）"))
+        } else {
+            selectedTags.forEach { tag ->
+                val chip = ClipPanelStyle.makeChip(this, "#$tag ✕", active = true).apply {
                     setOnClickListener {
-                        val cur = DatabaseBean.parseTagString(editText.text?.toString()).toMutableList()
-                        if (cur.any { it.equals(tag, ignoreCase = true) }) {
-                            cur.removeAll { it.equals(tag, ignoreCase = true) }
+                        selectedTags.removeAll { it.equals(tag, ignoreCase = true) }
+                        renderChips()
+                    }
+                }
+                selectedChipsRow.addView(
+                    chip,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { rightMargin = dp(6) },
+                )
+            }
+        }
+
+        existingChipsRow.removeAllViews()
+        if (allExistingTags.isEmpty()) {
+            existingChipsRow.addView(ClipPanelStyle.makeSubLabel(this, "（暂无历史标签）"))
+        } else {
+            allExistingTags.forEach { tag ->
+                val isSelected = selectedTags.any { it.equals(tag, ignoreCase = true) }
+                val chip = ClipPanelStyle.makeChip(this, "#$tag", active = isSelected).apply {
+                    setOnClickListener {
+                        if (isSelected) {
+                            selectedTags.removeAll { it.equals(tag, ignoreCase = true) }
                         } else {
-                            cur.add(tag)
+                            selectedTags.add(tag)
                         }
-                        val next = cur.joinToString(", ")
-                        editText.setText(next)
-                        editText.setSelection(next.length)
+                        renderChips()
                     }
                 }
                 existingChipsRow.addView(
@@ -232,23 +305,61 @@ class ClipTagActivity : Activity() {
         }
     }
 
+    private fun loadData() {
+        scope.launch {
+            if (batchBeanIds == null && beanId >= 0) {
+                val bean = ClipboardHelper.get(beanId)
+                selectedTags.clear()
+                selectedTags.addAll(bean?.manualTagList() ?: emptyList())
+
+                val autoTags = bean?.autoTagList() ?: emptyList()
+                if (autoTags.isNotEmpty()) {
+                    autoTagInfo.text = "自动标签（独立保存）：" + autoTags.joinToString(" ") { "#$it" }
+                    autoTagInfo.visibility = View.VISIBLE
+                }
+            }
+            allExistingTags = ClipboardHelper.getAllTags()
+            renderChips()
+        }
+    }
+
     private fun saveAndClose() {
-        val parsed = DatabaseBean.parseTagString(editText.text?.toString())
+        addTypedTags()
+        val finalTags = selectedTags.toList()
         scope.launch {
             val batch = batchBeanIds
             if (batch != null && batch.isNotEmpty()) {
-                ClipboardHelper.addManualTagsToIds(batch.toList(), parsed)
+                ClipboardHelper.addManualTagsToIds(batch.toList(), finalTags)
             } else if (beanId >= 0) {
-                ClipboardHelper.updateManualTags(beanId, parsed)
+                ClipboardHelper.updateManualTags(beanId, finalTags)
             }
-            ClipboardSearchState.requestReopenTab(returnTab, focusBeanId = beanId)
-            finish()
+            closeAndReturnToParent()
         }
+    }
+
+    private fun closeAndReturnToParent() {
+        if (closedCleanly) return
+        closedCleanly = true
+        if (returnToEditBeanId >= 0) {
+            navigatingToChild = true
+            ClipEditActivity.launchClipboard(this, returnToEditBeanId, returnTab)
+        } else {
+            ClipboardSearchState.requestReopenTab(returnTab, focusBeanId = beanId)
+            TrimeInputMethodService.notifySubActivityClosed()
+        }
+        finish()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        closeAndReturnToParent()
     }
 
     override fun onStop() {
         super.onStop()
-        finish()
+        if (!navigatingToChild && !closedCleanly) {
+            closeAndReturnToParent()
+        }
     }
 
     override fun onDestroy() {

@@ -340,6 +340,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        unregisterSystemBackInterceptor()
+        if (activeServiceRef?.get() === this) {
+            activeServiceRef = null
+        }
         InputFeedbackManager.destroy()
         inputView = null
         recreateInputViewPrefs.forEach {
@@ -579,6 +583,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         attribute: EditorInfo,
         restarting: Boolean,
     ) {
+        activeServiceRef = java.lang.ref.WeakReference(this)
         Timber.d("onStartInputView: restarting=$restarting")
         InputFeedbackManager.startInput()
         postRimeJob {
@@ -764,10 +769,83 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         return false
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        activeServiceRef = java.lang.ref.WeakReference(this)
+        inputView?.reopenClipboardIfRequested()
+        syncSystemBackInterceptor()
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        unregisterSystemBackInterceptor()
+    }
+
+    private var backInterceptedDown = false
+    private var backInvokedCallback: Any? = null
+
+    fun syncSystemBackInterceptor() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val dispatcher = window?.window?.onBackInvokedDispatcher ?: return
+        val shouldIntercept = isInputViewShown && (inputView?.shouldInterceptSystemBack() == true)
+        if (shouldIntercept) {
+            if (backInvokedCallback == null) {
+                val cb = android.window.OnBackInvokedCallback {
+                    if (inputView?.handleSystemBack() == true) {
+                        syncSystemBackInterceptor()
+                    } else {
+                        requestHideSelf(0)
+                    }
+                }
+                backInvokedCallback = cb
+                runCatching {
+                    dispatcher.registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                        cb,
+                    )
+                }
+            }
+        } else {
+            unregisterSystemBackInterceptor()
+        }
+    }
+
+    private fun unregisterSystemBackInterceptor() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val cb = backInvokedCallback as? android.window.OnBackInvokedCallback ?: return
+        backInvokedCallback = null
+        runCatching {
+            window?.window?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(cb)
+        }
+    }
+
+    private fun reopenClipboardAfterSubActivity() {
+        if (!com.osfans.trime.ui.main.ClipboardSearchState.hasPendingReopen()) return
+        if (isInputViewShown) {
+            inputView?.reopenClipboardIfRequested()
+            syncSystemBackInterceptor()
+        } else {
+            forceShowSelf()
+            window?.window?.decorView?.postDelayed({
+                if (com.osfans.trime.ui.main.ClipboardSearchState.hasPendingReopen()) {
+                    inputView?.reopenClipboardIfRequested()
+                    syncSystemBackInterceptor()
+                }
+            }, 140L)
+        }
+    }
+
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && isInputViewShown) {
+            if (inputView?.handleSystemBack() == true) {
+                backInterceptedDown = true
+                syncSystemBackInterceptor()
+                return true
+            }
+        }
         if (inputDeviceManager.evaluateOnKeyDown(event, this)) {
             decorLocationUpdated = false
             forceShowSelf()
@@ -778,7 +856,13 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     override fun onKeyUp(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = forwardKeyEvent(event) || super.onKeyUp(keyCode, event)
+    ): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && backInterceptedDown) {
+            backInterceptedDown = false
+            return true
+        }
+        return forwardKeyEvent(event) || super.onKeyUp(keyCode, event)
+    }
 
     // Added in API level 14, deprecated in 29
     // it's needed because editors still use it even on API 36
@@ -1032,6 +1116,17 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         }
         dialog.show()
         showingDialog = dialog
+    }
+
+    companion object {
+        @Volatile
+        private var activeServiceRef: java.lang.ref.WeakReference<TrimeInputMethodService>? = null
+
+        fun notifySubActivityClosed() {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                activeServiceRef?.get()?.reopenClipboardAfterSubActivity()
+            }, 90L)
+        }
     }
 }
 

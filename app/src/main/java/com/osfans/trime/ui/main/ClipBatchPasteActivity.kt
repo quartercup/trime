@@ -43,6 +43,7 @@ class ClipBatchPasteActivity : Activity() {
     private val scope: CoroutineScope = MainScope()
     private var returnTab: Int = 0
     private var texts: List<String> = emptyList()
+    private var closedCleanly = false
 
     private lateinit var sepInput: EditText
     private lateinit var regexPatternInput: EditText
@@ -52,6 +53,7 @@ class ClipBatchPasteActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClipPanelStyle.configureFloatingWindow(this)
+        ClipPanelStyle.registerSystemBack(this) { closeAndReturn() }
         returnTab = intent.getIntExtra(EXTRA_TAB, 0)
         val ids = intent.getIntArrayExtra(EXTRA_BEAN_IDS)?.toList() ?: emptyList()
 
@@ -117,10 +119,7 @@ class ClipBatchPasteActivity : Activity() {
         regexReplaceInput.addTextChangedListener(watcher)
 
         val cancelBtn = ClipPanelStyle.makeActionBtn(this, "取消").apply {
-            setOnClickListener {
-                ClipboardSearchState.requestReopenTab(returnTab)
-                finish()
-            }
+            setOnClickListener { closeAndReturn() }
         }
         val pasteBtn = ClipPanelStyle.makeActionBtn(this, "立即粘贴", primary = true).apply {
             setOnClickListener {
@@ -128,8 +127,7 @@ class ClipBatchPasteActivity : Activity() {
                 if (result.isNotEmpty()) {
                     ClipboardSearchState.setPendingPasteText(result)
                 }
-                ClipboardSearchState.requestReopenTab(returnTab)
-                finish()
+                closeAndReturn()
             }
         }
         val btnRow = LinearLayout(this).apply {
@@ -199,8 +197,7 @@ class ClipBatchPasteActivity : Activity() {
 
         setContentView(
             ClipPanelStyle.wrapInFloatingCard(this, content) {
-                ClipboardSearchState.requestReopenTab(returnTab)
-                finish()
+                closeAndReturn()
             },
         )
 
@@ -241,9 +238,24 @@ class ClipBatchPasteActivity : Activity() {
         previewView.text = if (out.isEmpty()) "（无内容）" else out.take(240)
     }
 
+    private fun closeAndReturn() {
+        if (closedCleanly) return
+        closedCleanly = true
+        ClipboardSearchState.requestReopenTab(returnTab)
+        com.osfans.trime.ime.core.TrimeInputMethodService.notifySubActivityClosed()
+        finish()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        closeAndReturn()
+    }
+
     override fun onStop() {
         super.onStop()
-        finish()
+        if (!closedCleanly) {
+            closeAndReturn()
+        }
     }
 
     override fun onDestroy() {

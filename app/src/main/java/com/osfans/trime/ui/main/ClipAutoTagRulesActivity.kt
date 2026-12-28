@@ -29,11 +29,13 @@ import splitties.dimensions.dp
 class ClipAutoTagRulesActivity : Activity() {
     companion object {
         const val EXTRA_TAB = "auto_tag_rules_tab"
+        const val EXTRA_RETURN_TO_EDIT_ID = "auto_tag_return_edit_id"
 
-        fun launch(context: Context, returnTab: Int) {
+        fun launch(context: Context, returnTab: Int, returnToEditBeanId: Int = -1) {
             val intent = Intent(context, ClipAutoTagRulesActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(EXTRA_TAB, returnTab)
+                putExtra(EXTRA_RETURN_TO_EDIT_ID, returnToEditBeanId)
             }
             context.startActivity(intent)
         }
@@ -41,6 +43,8 @@ class ClipAutoTagRulesActivity : Activity() {
 
     private val scope: CoroutineScope = MainScope()
     private var returnTab: Int = 1
+    private var returnToEditBeanId: Int = -1
+    private var closedCleanly = false
     private var rules: MutableList<AutoTagRule> = mutableListOf()
     private var editingRuleId: String? = null
 
@@ -53,7 +57,9 @@ class ClipAutoTagRulesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClipPanelStyle.configureFloatingWindow(this)
+        ClipPanelStyle.registerSystemBack(this) { closeAndReturn() }
         returnTab = intent.getIntExtra(EXTRA_TAB, 1)
+        returnToEditBeanId = intent.getIntExtra(EXTRA_RETURN_TO_EDIT_ID, -1)
         AutoTagRuleManager.init(this)
         rules = AutoTagRuleManager.loadRules().toMutableList()
 
@@ -320,13 +326,27 @@ class ClipAutoTagRulesActivity : Activity() {
     }
 
     private fun closeAndReturn() {
-        ClipboardSearchState.requestReopenTab(returnTab)
+        if (closedCleanly) return
+        closedCleanly = true
+        if (returnToEditBeanId >= 0) {
+            ClipEditActivity.launchClipboard(this, returnToEditBeanId, returnTab)
+        } else {
+            ClipboardSearchState.requestReopenTab(returnTab)
+            com.osfans.trime.ime.core.TrimeInputMethodService.notifySubActivityClosed()
+        }
         finish()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        closeAndReturn()
     }
 
     override fun onStop() {
         super.onStop()
-        finish()
+        if (!closedCleanly) {
+            closeAndReturn()
+        }
     }
 
     override fun onDestroy() {

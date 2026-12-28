@@ -86,6 +86,30 @@ class BoardWindowManager(override val di: DI) : DIAware {
     private var currentWindow: BoardWindow? = null
     private var currentView: View? = null
 
+    var onWindowChanged: ((BoardWindow) -> Unit)? = null
+
+    fun shouldInterceptSystemBack(): Boolean {
+        val win = currentWindow ?: return false
+        if (win !== keyboardWindow) return true
+        val cur = keyboardWindow.currentKeyboardIdValue()
+        return cur.isNotEmpty() && cur != "default" && cur != "letter"
+    }
+
+    fun handleSystemBack(): Boolean {
+        val win = currentWindow ?: return false
+        if (win.onSystemBack()) return true
+        if (win !== keyboardWindow) {
+            navigateBack()
+            return true
+        }
+        val cur = keyboardWindow.currentKeyboardIdValue()
+        if (cur.isNotEmpty() && cur != "default" && cur != "letter") {
+            navigateBack()
+            return true
+        }
+        return false
+    }
+
     private fun prepareAnimation(
         exitAnimation: Transition?,
         enterAnimation: Transition?,
@@ -188,6 +212,7 @@ class BoardWindowManager(override val di: DI) : DIAware {
         window.onAttached()
         currentWindow = window
         broadcaster.onWindowAttached(window)
+        onWindowChanged?.invoke(window)
     }
 
     /** Restyles the window currently on screen after a scheme switch. */

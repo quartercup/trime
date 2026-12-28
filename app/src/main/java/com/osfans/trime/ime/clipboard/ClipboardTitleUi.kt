@@ -8,9 +8,8 @@ package com.osfans.trime.ime.clipboard
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import com.mikepenz.iconics.IconicsDrawable
@@ -38,15 +37,15 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
         underlineColor = Color.WHITE
     }
 
-    val searchButton = makeIconAction(resId = R.drawable.ic_baseline_search_24)
+    // 顶部栏仅保留 4 键：撤回 | 重做 | 退格 | 换行（拉开间距，统一极速水波纹）
     val undoButton = makeIconAction(iconicsName = "cmd_reply")
     val redoButton = makeIconAction(iconicsName = "cmd_share")
     val backspaceButton = makeIconAction(resId = R.drawable.ic_baseline_backspace_24, repeatable = true)
     val enterButton = makeIconAction(resId = R.drawable.ic_clip_return_24)
 
     private val size = theme.style.run { candidateViewHeight + commentHeight }
-    private val btnWidth = 34
-    private val btnHeight = (size - 4).coerceAtLeast(30)
+    private val btnWidth = 36
+    private val btnHeight = (size - 4).coerceAtLeast(28)
 
     private fun makeIconAction(
         resId: Int = 0,
@@ -60,7 +59,7 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
             if (iconicsName != null) {
                 setImageDrawable(
                     IconicsDrawable(ctx, iconicsName).apply {
-                        sizeDp = 18
+                        sizeDp = 17
                     },
                 )
             } else if (resId != 0) {
@@ -69,19 +68,8 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
         }
         addView(
             iv,
-            android.widget.FrameLayout.LayoutParams(ctx.dp(19), ctx.dp(19), Gravity.CENTER),
+            FrameLayout.LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.CENTER),
         )
-    }
-
-    private fun iconRipple(): RippleDrawable {
-        val c = scope.colors.keyTextColor
-        val ripple = Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = ctx.dp(4f)
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(ripple), null, mask)
     }
 
     private val actionRow = LinearLayout(ctx).apply {
@@ -89,8 +77,14 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
         gravity = Gravity.CENTER_VERTICAL
         val w = ctx.dp(btnWidth)
         val h = ctx.dp(btnHeight)
-        listOf(searchButton, undoButton, redoButton, backspaceButton, enterButton).forEach { btn ->
-            addView(btn, LinearLayout.LayoutParams(w, h))
+        val gap = ctx.dp(6)
+        listOf(undoButton, redoButton, backspaceButton, enterButton).forEachIndexed { idx, btn ->
+            addView(
+                btn,
+                LinearLayout.LayoutParams(w, h).apply {
+                    if (idx > 0) leftMargin = gap
+                },
+            )
         }
     }
 
@@ -117,8 +111,9 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
 
     fun refreshColors() {
         val tint = scope.colors.candidateTextColor
-        listOf(searchButton, undoButton, redoButton, backspaceButton, enterButton).forEach { btn ->
-            btn.background = iconRipple()
+        val r = ctx.dp(4f)
+        listOf(undoButton, redoButton, backspaceButton, enterButton).forEach { btn ->
+            btn.applyFastRippleSurface(Color.TRANSPARENT, scope.colors.keyTextColor, r)
             btn.findViewWithTag<ImageView>("icon")?.imageTintList = ColorStateList.valueOf(tint)
         }
     }
