@@ -67,11 +67,9 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
                 setImageResource(resId)
             }
         }
-        add(
+        addView(
             iv,
-            splitties.views.dsl.core.lParams(ctx.dp(19), ctx.dp(19)) {
-                gravity = Gravity.CENTER
-            },
+            android.widget.FrameLayout.LayoutParams(ctx.dp(19), ctx.dp(19), Gravity.CENTER),
         )
     }
 
