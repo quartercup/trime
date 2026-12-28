@@ -183,13 +183,17 @@ class ClipboardWindow(di: DI, private val initialTab: Int = -1) : BoardWindow.Ba
         }
     }
 
-    private val tagListView by lazy {
-        ClipboardPageUi(context).recyclerView.apply {
-            layoutManager = LinearLayoutManager(context)
-            adapter = tagBeansAdapter
-            addOnScrollListener(scrollSaver(1))
+    private val tagPageUi by lazy {
+        ClipboardPageUi(context).apply {
+            recyclerView.apply {
+                layoutManager = LinearLayoutManager(context)
+                adapter = tagBeansAdapter
+                addOnScrollListener(scrollSaver(1))
+            }
         }
     }
+
+    private val tagListView: RecyclerView get() = tagPageUi.recyclerView
 
     private val tagPageContainer by lazy {
         tagChipsRow = LinearLayout(context).apply {
@@ -209,7 +213,7 @@ class ClipboardWindow(di: DI, private val initialTab: Int = -1) : BoardWindow.Ba
                 LinearLayout.LayoutParams(matchParent, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
             addView(
-                tagListView,
+                tagPageUi.root,
                 LinearLayout.LayoutParams(matchParent, 0, 1f),
             )
         }
