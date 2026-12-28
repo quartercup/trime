@@ -44,11 +44,11 @@ import splitties.views.dsl.core.matchParent
 
 /**
  * 独立 Emoji + 颜文字面板：
- * - 顶栏（复用候选栏高度）：`Emoji | 颜文字` 主切换
+ * - 顶栏（复用候选栏高度）：`常用 | Emoji | 颜文字` 三同级主切换
  * - 常用 Emoji 快捷横栏（Emoji 模式下常驻顶部，实时记录最近使用）
  * - 中间自由上下滚动网格：内置 Unicode 16.0 全量 Emoji 并按本机 `Paint.hasGlyph()` 过滤零豆腐块；
  *   右上悬浮半透明 `⌫` 胶囊（可长按连删 + 原生防回弹）
- * - 底部操作与分类栏：`返回`（一键回全键盘）+ `★`（完整常用记录）+ 9 大分类横向胶囊 Tab
+ * - 底部操作与分类栏：`返回`（一键回全键盘）+ 9 大分类横向胶囊 Tab
  */
 class EmojiPanelWindow(di: DI) :
     BoardWindow.BarBoardWindow(di),
@@ -97,24 +97,25 @@ class EmojiPanelWindow(di: DI) :
 
     private val history = SymbolHistory(120, HISTORY_FILE)
 
-    private enum class Mode { EMOJI, KAOMOJI }
+    private enum class Mode { RECENT, EMOJI, KAOMOJI }
 
     private data class SubCategory(
         val id: String,
         val label: String,
-        val isHistory: Boolean = false,
         val items: List<String> = emptyList(),
     )
 
     private var mode: Mode = Mode.EMOJI
     private var emojiCategories: List<SubCategory> = emptyList()
     private var kaoCategories: List<SubCategory> = emptyList()
-    private var selectedEmojiTab = 1 // 默认进「表情」
+    private var selectedEmojiTab = 0 // 默认进「表情」
     private var selectedKaoTab = 0
     private var currentItems: List<String> = emptyList()
     private var recentStripItems: List<String> = emptyList()
 
     private lateinit var topBar: LinearLayout
+    private lateinit var topRecentText: TextView
+    private lateinit var topRecentIndicator: View
     private lateinit var topEmojiText: TextView
     private lateinit var topEmojiIndicator: View
     private lateinit var topKaoText: TextView
@@ -130,8 +131,6 @@ class EmojiPanelWindow(di: DI) :
     private lateinit var bottomBar: LinearLayout
     private lateinit var returnBtn: GestureFrame
     private lateinit var returnText: TextView
-    private lateinit var starBtn: GestureFrame
-    private lateinit var starIcon: ImageView
     private lateinit var subTabBar: RecyclerView
 
     private val recentStripAdapter = RecentStripAdapter()
@@ -173,8 +172,6 @@ class EmojiPanelWindow(di: DI) :
     private fun buildCategories() {
         val keyboards = scope.theme.liquidKeyboard.keyboards
         val emojiList = mutableListOf<SubCategory>()
-        emojiList += SubCategory(id = "emoji_history", label = "常用", isHistory = true)
-
         val builtIn = loadBuiltInCatalog()
         if (builtIn.isNotEmpty()) {
             builtIn.forEach { cat ->
@@ -206,8 +203,7 @@ class EmojiPanelWindow(di: DI) :
             merged.take(RECENT_STRIP_MAX)
         }
         if (::recentStripBar.isInitialized) {
-            recentStripBar.visibility =
-                if (mode == Mode.EMOJI && selectedEmojiTab != 0) View.VISIBLE else View.GONE
+            recentStripBar.visibility = if (mode == Mode.EMOJI) View.VISIBLE else View.GONE
             recentStripAdapter.notifyDataSetChanged()
         }
     }
@@ -226,45 +222,48 @@ class EmojiPanelWindow(di: DI) :
         return RippleDrawable(ColorStateList.valueOf(rippleColor), bg, mask)
     }
 
-    override fun onCreateBarView(): View {
-        topEmojiText = TextView(context).apply {
-            text = "Emoji"
+    private fun createTopTab(
+        title: String,
+        targetMode: Mode,
+        onInit: (TextView, View) -> Unit,
+    ): GestureFrame {
+        val tv = TextView(context).apply {
+            text = title
             textSize = 15f
             gravity = Gravity.CENTER
         }
-        topEmojiIndicator = View(context)
-        val emojiTab = GestureFrame(context).apply {
-            add(topEmojiText, lParams(matchParent, matchParent))
+        val indicator = View(context)
+        onInit(tv, indicator)
+        return GestureFrame(context).apply {
+            add(tv, lParams(matchParent, matchParent))
             add(
-                topEmojiIndicator,
+                indicator,
                 lParams(context.dp(36), context.dp(3)) {
                     gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     bottomMargin = context.dp(2)
                 },
             )
-            onClick = { switchMode(Mode.EMOJI) }
+            onClick = { switchMode(targetMode) }
         }
+    }
 
-        topKaoText = TextView(context).apply {
-            text = "颜文字"
-            textSize = 15f
-            gravity = Gravity.CENTER
+    override fun onCreateBarView(): View {
+        val recentTab = createTopTab("常用", Mode.RECENT) { tv, ind ->
+            topRecentText = tv
+            topRecentIndicator = ind
         }
-        topKaoIndicator = View(context)
-        val kaoTab = GestureFrame(context).apply {
-            add(topKaoText, lParams(matchParent, matchParent))
-            add(
-                topKaoIndicator,
-                lParams(context.dp(36), context.dp(3)) {
-                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                    bottomMargin = context.dp(2)
-                },
-            )
-            onClick = { switchMode(Mode.KAOMOJI) }
+        val emojiTab = createTopTab("Emoji", Mode.EMOJI) { tv, ind ->
+            topEmojiText = tv
+            topEmojiIndicator = ind
+        }
+        val kaoTab = createTopTab("颜文字", Mode.KAOMOJI) { tv, ind ->
+            topKaoText = tv
+            topKaoIndicator = ind
         }
 
         topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            add(recentTab, LinearLayout.LayoutParams(0, matchParent, 1f))
             add(emojiTab, LinearLayout.LayoutParams(0, matchParent, 1f))
             add(kaoTab, LinearLayout.LayoutParams(0, matchParent, 1f))
         }
@@ -303,6 +302,13 @@ class EmojiPanelWindow(di: DI) :
                     if (mode == Mode.EMOJI) return 1
                     val item = currentItems.getOrNull(position) ?: return 1
                     val cpCount = item.codePointCount(0, item.length)
+                    if (mode == Mode.RECENT) {
+                        return when {
+                            cpCount >= 6 -> 4
+                            cpCount >= 3 && item.any { it.code < 0x2000 } -> 2
+                            else -> 1
+                        }.coerceAtMost(EMOJI_COLUMNS)
+                    }
                     return when {
                         cpCount >= 9 -> 2
                         else -> 1
@@ -362,24 +368,6 @@ class EmojiPanelWindow(di: DI) :
             onClick = { windowManager.attachWindow(KeyboardWindow) }
         }
 
-        starIcon = ImageView(context).apply {
-            setImageResource(R.drawable.ic_baseline_star_24)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-        }
-        starBtn = GestureFrame(context).apply {
-            add(
-                starIcon,
-                lParams(context.dp(19), context.dp(19)) {
-                    gravity = Gravity.CENTER
-                },
-            )
-            onClick = {
-                mode = Mode.EMOJI
-                selectedEmojiTab = 0
-                applySelection()
-            }
-        }
-
         subTabBar = RecyclerView(context).apply {
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
             adapter = subTabAdapter
@@ -394,14 +382,8 @@ class EmojiPanelWindow(di: DI) :
             setPadding(context.dp(6), context.dp(3), context.dp(6), context.dp(3))
             add(
                 returnBtn,
-                LinearLayout.LayoutParams(context.dp(50), matchParent).apply {
-                    rightMargin = context.dp(4)
-                },
-            )
-            add(
-                starBtn,
-                LinearLayout.LayoutParams(context.dp(38), matchParent).apply {
-                    rightMargin = context.dp(4)
+                LinearLayout.LayoutParams(context.dp(52), matchParent).apply {
+                    rightMargin = context.dp(6)
                 },
             )
             add(subTabBar, LinearLayout.LayoutParams(0, matchParent, 1f))
@@ -426,34 +408,35 @@ class EmojiPanelWindow(di: DI) :
         applySelection()
     }
 
-    private fun nonStarCategories(): List<SubCategory> =
-        if (mode == Mode.EMOJI) emojiCategories.filter { !it.isHistory } else kaoCategories
+    private fun subCategoriesForMode(): List<SubCategory> = when (mode) {
+        Mode.RECENT -> emptyList()
+        Mode.EMOJI -> emojiCategories
+        Mode.KAOMOJI -> kaoCategories
+    }
 
     private fun applySelection() {
         val lm = gridView.layoutManager as? GridLayoutManager
-        lm?.spanCount = if (mode == Mode.EMOJI) EMOJI_COLUMNS else KAO_COLUMNS
+        lm?.spanCount = if (mode == Mode.KAOMOJI) KAO_COLUMNS else EMOJI_COLUMNS
 
-        if (mode == Mode.EMOJI) {
-            val safe = selectedEmojiTab.coerceIn(0, (emojiCategories.size - 1).coerceAtLeast(0))
-            selectedEmojiTab = safe
-            val cat = emojiCategories.getOrNull(safe)
-            currentItems = when {
-                cat == null -> emptyList()
-                cat.isHistory -> {
-                    history.load()
-                    history.toOrderedList().ifEmpty { DEFAULT_RECENT_EMOJIS }
-                }
-                else -> cat.items
+        when (mode) {
+            Mode.RECENT -> {
+                history.load()
+                currentItems = history.toOrderedList().ifEmpty { DEFAULT_RECENT_EMOJIS }
             }
-        } else {
-            val safe = selectedKaoTab.coerceIn(0, (kaoCategories.size - 1).coerceAtLeast(0))
-            selectedKaoTab = safe
-            currentItems = kaoCategories.getOrNull(safe)?.items ?: emptyList()
+            Mode.EMOJI -> {
+                val safe = selectedEmojiTab.coerceIn(0, (emojiCategories.size - 1).coerceAtLeast(0))
+                selectedEmojiTab = safe
+                currentItems = emojiCategories.getOrNull(safe)?.items ?: emptyList()
+            }
+            Mode.KAOMOJI -> {
+                val safe = selectedKaoTab.coerceIn(0, (kaoCategories.size - 1).coerceAtLeast(0))
+                selectedKaoTab = safe
+                currentItems = kaoCategories.getOrNull(safe)?.items ?: emptyList()
+            }
         }
 
         refreshRecentStripItems()
         updateTopBarColors()
-        updateStarAppearance()
         subTabAdapter.notifyDataSetChanged()
         gridAdapter.notifyDataSetChanged()
         gridView.scrollToPosition(0)
@@ -465,9 +448,12 @@ class EmojiPanelWindow(di: DI) :
         }
         val q = LEGACY_QUERY_ALIAS[query.lowercase()] ?: LEGACY_QUERY_ALIAS[query] ?: query.lowercase()
         when {
+            q in setOf("recent", "emoji_history", "常用") -> {
+                mode = Mode.RECENT
+            }
             q in setOf("emoji", "表情") -> {
                 mode = Mode.EMOJI
-                selectedEmojiTab = emojiCategories.indexOfFirst { !it.isHistory }.takeIf { it >= 0 } ?: 0
+                selectedEmojiTab = 0
             }
             q in setOf("kaomoji", "yanwenzi", "颜文字", "颜文") -> {
                 mode = Mode.KAOMOJI
@@ -497,9 +483,11 @@ class EmojiPanelWindow(di: DI) :
 
     fun matchesQuery(query: String): Boolean {
         val q = LEGACY_QUERY_ALIAS[query.lowercase()] ?: LEGACY_QUERY_ALIAS[query] ?: query.lowercase()
-        if (q in setOf("emoji", "表情", "kaomoji", "yanwenzi", "颜文字", "颜文")) return true
+        if (q in setOf("recent", "emoji_history", "emoji", "表情", "kaomoji", "yanwenzi", "颜文字", "颜文")) {
+            return true
+        }
         if (emojiCategories.isEmpty() && kaoCategories.isEmpty()) buildCategories()
-        return emojiCategories.any { !it.isHistory && (it.id.lowercase() == q || it.label == query) } ||
+        return emojiCategories.any { it.id.lowercase() == q || it.label == query } ||
             kaoCategories.any { it.id.lowercase() == q || it.label == query }
     }
 
@@ -514,26 +502,19 @@ class EmojiPanelWindow(di: DI) :
         if (!::topBar.isInitialized) return
         val activeColor = scope.colors.hilitedCandidateTextColor
         val inactiveColor = scope.colors.offKeyTextColor
+        val indicatorColor = scope.colors.labelColor
+
+        topRecentText.setTextColor(if (mode == Mode.RECENT) activeColor else inactiveColor)
+        topRecentIndicator.visibility = if (mode == Mode.RECENT) View.VISIBLE else View.INVISIBLE
+        topRecentIndicator.setBackgroundColor(indicatorColor)
+
         topEmojiText.setTextColor(if (mode == Mode.EMOJI) activeColor else inactiveColor)
         topEmojiIndicator.visibility = if (mode == Mode.EMOJI) View.VISIBLE else View.INVISIBLE
-        topEmojiIndicator.setBackgroundColor(scope.colors.labelColor)
+        topEmojiIndicator.setBackgroundColor(indicatorColor)
+
         topKaoText.setTextColor(if (mode == Mode.KAOMOJI) activeColor else inactiveColor)
         topKaoIndicator.visibility = if (mode == Mode.KAOMOJI) View.VISIBLE else View.INVISIBLE
-        topKaoIndicator.setBackgroundColor(scope.colors.labelColor)
-    }
-
-    private fun updateStarAppearance() {
-        if (!::starBtn.isInitialized) return
-        val active = mode == Mode.EMOJI && selectedEmojiTab == 0
-        val radius = context.dp(10f)
-        starIcon.setColorFilter(
-            if (active) scope.colors.hilitedCandidateTextColor else scope.colors.offKeyTextColor,
-        )
-        starBtn.background = roundedRipple(
-            if (active) scope.colors.hilitedKeyBackColor else Color.TRANSPARENT,
-            scope.colors.hilitedKeyBackColor,
-            radius,
-        )
+        topKaoIndicator.setBackgroundColor(indicatorColor)
     }
 
     override fun refreshColors() {
@@ -557,7 +538,6 @@ class EmojiPanelWindow(di: DI) :
         floatingBsBtn.background = roundedRipple(bsBg, scope.colors.hilitedKeyBackColor, context.dp(16f))
         floatingBsIcon.setColorFilter(scope.colors.keyTextColor)
         updateTopBarColors()
-        updateStarAppearance()
         recentStripAdapter.notifyDataSetChanged()
         subTabAdapter.notifyDataSetChanged()
         gridAdapter.notifyDataSetChanged()
@@ -630,13 +610,13 @@ class EmojiPanelWindow(di: DI) :
             return VH(frame, tv)
         }
 
-        override fun getItemCount(): Int = nonStarCategories().size
+        override fun getItemCount(): Int = subCategoriesForMode().size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val list = nonStarCategories()
+            val list = subCategoriesForMode()
             val cat = list[position]
             val active = if (mode == Mode.EMOJI) {
-                emojiCategories.getOrNull(selectedEmojiTab)?.id == cat.id
+                selectedEmojiTab == position
             } else {
                 selectedKaoTab == position
             }
@@ -651,8 +631,7 @@ class EmojiPanelWindow(di: DI) :
             )
             holder.container.onClick = {
                 if (mode == Mode.EMOJI) {
-                    val fullIdx = emojiCategories.indexOfFirst { it.id == cat.id }
-                    if (fullIdx >= 0) selectedEmojiTab = fullIdx
+                    selectedEmojiTab = position
                 } else {
                     selectedKaoTab = position
                 }
@@ -687,7 +666,9 @@ class EmojiPanelWindow(di: DI) :
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = currentItems[position]
             val lp = holder.frame.layoutParams as ViewGroup.MarginLayoutParams
-            if (mode == Mode.EMOJI) {
+            val isKaoCard = mode == Mode.KAOMOJI ||
+                (mode == Mode.RECENT && item.codePointCount(0, item.length) >= 3 && item.any { it.code < 0x2000 })
+            if (!isKaoCard) {
                 lp.height = context.dp(40)
                 lp.setMargins(0, 0, 0, 0)
                 holder.text.textSize = 23f
@@ -714,8 +695,7 @@ class EmojiPanelWindow(di: DI) :
             holder.text.setTextColor(scope.colors.keyTextColor)
             holder.frame.onClick = {
                 service.commitText(item)
-                val isHistory = mode == Mode.EMOJI && selectedEmojiTab == 0
-                if (!isHistory) {
+                if (mode != Mode.RECENT) {
                     history.insert(item)
                     history.save()
                     if (mode == Mode.EMOJI) {

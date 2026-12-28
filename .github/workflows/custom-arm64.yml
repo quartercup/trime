@@ -45,6 +45,15 @@ jobs:
           path: "app/prebuilt"
           key: ubuntu-26.04-trime-jni-custom-arm64-${{ steps.cache-hash.outputs.native-cache-hash }}
 
+      - name: Restore persistent debug keystore
+        if: ${{ secrets.CUSTOM_DEBUG_KEYSTORE_B64 != '' }}
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.CUSTOM_DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+
       - name: Build custom debug APK (arm64-v8a)
         run: make debug
 
