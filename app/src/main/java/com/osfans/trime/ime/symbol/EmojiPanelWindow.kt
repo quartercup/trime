@@ -320,7 +320,7 @@ class EmojiPanelWindow(di: DI) :
         }
         returnBtn = GestureFrame(context).apply {
             add(returnText, lParams(matchParent, matchParent))
-            onClick = { windowManager.attachWindow(KeyboardWindow) }
+            onClick = { windowManager.navigateBack() }
         }
 
         subTabBar = RecyclerView(context).apply {

@@ -7,6 +7,7 @@ package com.osfans.trime.ime.symbol
 
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
@@ -39,10 +40,10 @@ import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 
 /**
- * 独立符号面板（参考 demo.mp4 / ss_1.jpg）：
- * - 左侧竖向可滚动分类栏（常用 + 中文 / 英文 / 网络 / 邮箱 / 数学 / 序号 / 箭头 / 希腊 / 特殊）
- * - 右侧 4 列上下滚动符号网格（长项自适应跨 2~3 列，不截断）
- * - 底部 5 键固定操作栏：返回 | 锁定 | 上翻(∧) | 下翻(∨) | 退格(可连删、原生防回弹)
+ * 独立符号面板（像素级对齐版）：
+ * - 左侧竖向分类栏（宽度 68dp）与左下「返回」按钮严格同宽对齐
+ * - 右侧符号网格使用统一间距 ItemDecoration（外边缘零冗余留白，常规 4 列 / 网址邮箱 2 列，零空洞），
+ *   底部 4 枚功能键（锁定 | 上翻 | 下翻 | 退格）与上方 4 列符号严格垂直对齐
  */
 class SymbolPanelWindow(di: DI) :
     BoardWindow.NoBarBoardWindow(di),
@@ -50,7 +51,9 @@ class SymbolPanelWindow(di: DI) :
 
     companion object : ResidentWindow.Key {
         private const val HISTORY_FILE = "symbol_only_history"
-        private const val GRID_COLUMNS = 4
+        private const val DEFAULT_COLUMNS = 4
+        private const val WIDE_COLUMNS = 2
+        private val WIDE_CATEGORY_IDS = setOf("sym_net", "sym_mail")
     }
 
     override val key: ResidentWindow.Key
@@ -63,7 +66,8 @@ class SymbolPanelWindow(di: DI) :
 
     private val history = SymbolHistory(120, HISTORY_FILE)
     private var isLocked = false
-    private var selectedTabIndex = 1 // 默认进「中文」而非空历史
+    private var selectedTabIndex = 1 // 默认进「中文」
+    private var activeColumns = DEFAULT_COLUMNS
 
     private data class SymbolCategory(
         val id: String,
@@ -78,6 +82,8 @@ class SymbolPanelWindow(di: DI) :
     private lateinit var rootLayout: LinearLayout
     private lateinit var tabRail: RecyclerView
     private lateinit var gridView: RecyclerView
+    private lateinit var gridLayoutManager: GridLayoutManager
+    private lateinit var spacingDecoration: GridSpacingDecoration
     private lateinit var lockIcon: ImageView
     private lateinit var lockBtn: GestureFrame
     private lateinit var returnBtn: GestureFrame
@@ -87,6 +93,26 @@ class SymbolPanelWindow(di: DI) :
 
     private val tabAdapter = TabRailAdapter()
     private val gridAdapter = SymbolGridAdapter()
+
+    private class GridSpacingDecoration(
+        var spanCount: Int,
+        private val spacing: Int,
+    ) : RecyclerView.ItemDecoration() {
+        override fun getItemOffsets(
+            outRect: Rect,
+            view: View,
+            parent: RecyclerView,
+            state: RecyclerView.State,
+        ) {
+            val pos = parent.getChildAdapterPosition(view)
+            if (pos == RecyclerView.NO_POSITION || spanCount <= 0) return
+            val col = pos % spanCount
+            outRect.left = col * spacing / spanCount
+            outRect.right = spacing - (col + 1) * spacing / spanCount
+            outRect.top = if (pos >= spanCount) spacing else 0
+            outRect.bottom = 0
+        }
+    }
 
     private fun buildCategories(): List<SymbolCategory> {
         val list = mutableListOf<SymbolCategory>()
@@ -102,12 +128,6 @@ class SymbolPanelWindow(di: DI) :
             }
         return list
     }
-
-    private fun itemSpanSize(text: String): Int = when {
-        text.length >= 10 -> 2
-        text.length >= 5 -> 2
-        else -> 1
-    }.coerceAtMost(GRID_COLUMNS)
 
     private fun roundedRipple(fillColor: Int, rippleColor: Int, radiusPx: Float): RippleDrawable {
         val bg = GradientDrawable().apply {
@@ -125,17 +145,12 @@ class SymbolPanelWindow(di: DI) :
 
     override fun onCreateView(): View {
         categories = buildCategories()
-        val gap = context.dp(4)
-        val outerPad = context.dp(4)
+        val pad = context.dp(6)
+        val gap = context.dp(5)
+        val railWidth = context.dp(68)
 
-        val gridLayoutManager = GridLayoutManager(context, GRID_COLUMNS).apply {
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int): Int {
-                    val item = currentItems.getOrNull(position) ?: return 1
-                    return itemSpanSize(item)
-                }
-            }
-        }
+        gridLayoutManager = GridLayoutManager(context, DEFAULT_COLUMNS)
+        spacingDecoration = GridSpacingDecoration(DEFAULT_COLUMNS, gap)
 
         tabRail = RecyclerView(context).apply {
             layoutManager = LinearLayoutManager(context)
@@ -143,23 +158,25 @@ class SymbolPanelWindow(di: DI) :
             itemAnimator = null
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            setPadding(0, gap / 2, 0, gap / 2)
+            val railPad = context.dp(4)
+            setPadding(railPad, railPad, railPad, railPad)
         }
 
         gridView = RecyclerView(context).apply {
             layoutManager = gridLayoutManager
             adapter = gridAdapter
+            addItemDecoration(spacingDecoration)
             itemAnimator = null
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            setPadding(gap / 2, gap / 2, gap / 2, gap / 2)
+            setPadding(0, 0, 0, 0)
         }
 
         val middleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             add(
                 tabRail,
-                LinearLayout.LayoutParams(context.dp(68), matchParent).apply {
+                LinearLayout.LayoutParams(railWidth, matchParent).apply {
                     rightMargin = gap
                 },
             )
@@ -169,11 +186,11 @@ class SymbolPanelWindow(di: DI) :
             )
         }
 
-        val bottomBar = createBottomBar(gap)
+        val bottomBar = createBottomBar(railWidth, gap)
 
         rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(outerPad, outerPad, outerPad, outerPad)
+            setPadding(pad, pad, pad, pad)
             setBackgroundColor(scope.colors.keyboardBackColor)
             add(middleRow, LinearLayout.LayoutParams(matchParent, 0, 1f))
             add(
@@ -189,7 +206,7 @@ class SymbolPanelWindow(di: DI) :
         return rootLayout
     }
 
-    private fun createBottomBar(gap: Int): LinearLayout {
+    private fun createBottomBar(railWidth: Int, gap: Int): LinearLayout {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -205,7 +222,7 @@ class SymbolPanelWindow(di: DI) :
                 },
                 lParams(matchParent, matchParent),
             )
-            onClick = { windowManager.attachWindow(KeyboardWindow) }
+            onClick = { windowManager.navigateBack() }
         }
 
         lockIcon = ImageView(context).apply {
@@ -250,14 +267,25 @@ class SymbolPanelWindow(di: DI) :
             isRepeatable = true
         }
 
-        listOf(returnBtn, lockBtn, upBtn, downBtn, bsBtn).forEachIndexed { idx, btn ->
-            bar.add(
-                btn,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    if (idx > 0) leftMargin = gap
-                },
-            )
+        // 左侧「返回」与左侧分类栏严格同宽，右侧 4 枚功能键与上方 4 列符号严格对齐
+        bar.add(
+            returnBtn,
+            LinearLayout.LayoutParams(railWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                rightMargin = gap
+            },
+        )
+        val rightActions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            listOf(lockBtn, upBtn, downBtn, bsBtn).forEachIndexed { idx, btn ->
+                add(
+                    btn,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                        if (idx > 0) leftMargin = gap
+                    },
+                )
+            }
         }
+        bar.add(rightActions, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         return bar
     }
 
@@ -297,6 +325,13 @@ class SymbolPanelWindow(di: DI) :
         val safeIdx = index.coerceIn(0, categories.size - 1)
         selectedTabIndex = safeIdx
         val cat = categories[safeIdx]
+        val cols = if (cat.id in WIDE_CATEGORY_IDS) WIDE_COLUMNS else DEFAULT_COLUMNS
+        if (cols != activeColumns) {
+            activeColumns = cols
+            gridLayoutManager.spanCount = cols
+            spacingDecoration.spanCount = cols
+            gridView.invalidateItemDecorations()
+        }
         currentItems = if (cat.isHistory) {
             history.load()
             history.toOrderedList()
@@ -335,7 +370,7 @@ class SymbolPanelWindow(di: DI) :
 
     override fun onAttached() {
         val newCats = buildCategories()
-        if (newCats.size != categories.size) {
+        if (newCats.size != categories.size || newCats.map { it.id } != categories.map { it.id }) {
             categories = newCats
         }
         selectTab(selectedTabIndex.coerceIn(0, (categories.size - 1).coerceAtLeast(0)))
@@ -375,16 +410,15 @@ class SymbolPanelWindow(di: DI) :
             }
             val indicator = View(parent.context)
             val container = GestureFrame(parent.context).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(matchParent, context.dp(40)).apply {
-                    val m = context.dp(2)
-                    setMargins(m, m, m, m)
+                layoutParams = ViewGroup.MarginLayoutParams(matchParent, context.dp(38)).apply {
+                    bottomMargin = context.dp(3)
                 }
                 add(label, lParams(matchParent, matchParent))
                 add(
                     indicator,
-                    lParams(context.dp(28), context.dp(3)) {
+                    lParams(context.dp(24), context.dp(3)) {
                         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                        bottomMargin = context.dp(4)
+                        bottomMargin = context.dp(3)
                     },
                 )
             }
@@ -429,10 +463,7 @@ class SymbolPanelWindow(di: DI) :
                 setPadding(context.dp(6), context.dp(2), context.dp(6), context.dp(2))
             }
             val frame = GestureFrame(parent.context).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(matchParent, context.dp(44)).apply {
-                    val m = context.dp(2)
-                    setMargins(m, m, m, m)
-                }
+                layoutParams = ViewGroup.MarginLayoutParams(matchParent, context.dp(44))
                 add(tv, lParams(matchParent, matchParent))
             }
             return VH(frame, tv)
@@ -442,11 +473,12 @@ class SymbolPanelWindow(di: DI) :
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val sym = currentItems[position]
-            val radius = context.dp(5f)
+            val radius = context.dp(6f)
             holder.text.text = sym
             holder.text.textSize = when {
-                sym.length >= 6 -> 13f
-                sym.length >= 3 -> 15f
+                sym.length >= 8 -> 13f
+                sym.length >= 4 -> 14.5f
+                sym.length >= 2 -> 16f
                 else -> 19f
             }
             holder.text.setTextColor(scope.colors.keyTextColor)
@@ -462,7 +494,7 @@ class SymbolPanelWindow(di: DI) :
                     history.save()
                 }
                 if (!isLocked) {
-                    windowManager.attachWindow(KeyboardWindow)
+                    windowManager.attachWindow(KeyboardWindow, recordHistory = false)
                 }
             }
         }

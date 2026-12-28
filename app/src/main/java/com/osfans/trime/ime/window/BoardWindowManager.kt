@@ -13,6 +13,7 @@ import androidx.transition.TransitionManager
 import androidx.transition.TransitionSet
 import com.osfans.trime.R
 import com.osfans.trime.ime.broadcast.InputBroadcaster
+import com.osfans.trime.ime.keyboard.KeyboardWindow
 import org.kodein.di.DI
 import org.kodein.di.DIAware
 import org.kodein.di.instance
@@ -25,6 +26,60 @@ import timber.log.Timber
 class BoardWindowManager(override val di: DI) : DIAware {
     private val context by instance<ContextThemeWrapper>()
     private val broadcaster by instance<InputBroadcaster>()
+    private val keyboardWindow by instance<KeyboardWindow>()
+
+    private sealed class NavNode {
+        data class Keyboard(val keyboardId: String) : NavNode()
+        data class Window(val key: ResidentWindow.Key) : NavNode()
+    }
+
+    private val navStack = ArrayDeque<NavNode>()
+
+    fun pushNavKeyboard(keyboardId: String) {
+        if (keyboardId.isEmpty()) return
+        val node = NavNode.Keyboard(keyboardId)
+        if (navStack.lastOrNull() != node) {
+            navStack.addLast(node)
+            while (navStack.size > 12) navStack.removeFirst()
+        }
+    }
+
+    private fun pushNavWindow(key: ResidentWindow.Key) {
+        val node = NavNode.Window(key)
+        if (navStack.lastOrNull() != node) {
+            navStack.addLast(node)
+            while (navStack.size > 12) navStack.removeFirst()
+        }
+    }
+
+    fun clearNavHistory() {
+        navStack.clear()
+    }
+
+    fun navigateBack() {
+        val prev = navStack.removeLastOrNull()
+        when (prev) {
+            is NavNode.Keyboard -> {
+                if (currentWindow !== keyboardWindow) {
+                    attachWindow(KeyboardWindow, recordHistory = false)
+                }
+                keyboardWindow.switchKeyboard(prev.keyboardId, recordHistory = false)
+            }
+            is NavNode.Window -> {
+                attachWindow(prev.key, recordHistory = false)
+            }
+            null -> {
+                if (currentWindow !== keyboardWindow) {
+                    attachWindow(KeyboardWindow, recordHistory = false)
+                } else {
+                    val cur = keyboardWindow.currentKeyboardIdValue()
+                    if (cur.isNotEmpty() && cur != "default" && cur != "letter") {
+                        keyboardWindow.switchKeyboard("default", recordHistory = false)
+                    }
+                }
+            }
+        }
+    }
 
     private val cachedResidentWindows = mutableMapOf<ResidentWindow.Key, Pair<BoardWindow, View?>>()
 
@@ -65,15 +120,22 @@ class BoardWindowManager(override val di: DI) : DIAware {
         cachedResidentWindows[window.key] = window to view
     }
 
-    fun attachWindow(windowKey: ResidentWindow.Key) {
+    fun attachWindow(windowKey: ResidentWindow.Key, recordHistory: Boolean = true) {
         cachedResidentWindows[windowKey]?.let { (window, _) ->
-            attachWindow(window)
+            attachWindow(window, recordHistory)
         } ?: throw IllegalStateException("$windowKey is not a known resident window key")
     }
 
-    fun attachWindow(window: BoardWindow) {
+    fun attachWindow(window: BoardWindow, recordHistory: Boolean = true) {
         if (window === currentWindow) {
             Timber.d("Skip attaching $window")
+            return
+        }
+        if (recordHistory && currentWindow != null) {
+            when (val old = currentWindow!!) {
+                is KeyboardWindow -> pushNavKeyboard(old.currentKeyboardIdValue())
+                is ResidentWindow -> pushNavWindow(old.key)
+            }
         }
         val newView =
             if (window is ResidentWindow) {

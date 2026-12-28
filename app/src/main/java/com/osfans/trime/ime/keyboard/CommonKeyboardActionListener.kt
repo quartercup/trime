@@ -201,6 +201,7 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
                     "smart_paren" -> handleSmartParen()
                     "smart_quote" -> handleSmartQuote(arg)
                     "smart_pair" -> handleSmartPairOption(arg)
+                    "nav_back" -> windowManager.navigateBack()
                     else -> handleIntentAction(action.command, arg)
                 }
             }

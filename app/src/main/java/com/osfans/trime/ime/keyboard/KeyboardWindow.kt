@@ -24,6 +24,7 @@ import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
 import com.osfans.trime.ime.popup.PopupDelegate
 import com.osfans.trime.ime.window.BoardWindow
+import com.osfans.trime.ime.window.BoardWindowManager
 import com.osfans.trime.ime.window.ResidentWindow
 import com.osfans.trime.util.isLandscape
 import kotlinx.coroutines.channels.BufferOverflow
@@ -48,6 +49,7 @@ class KeyboardWindow(di: DI) :
     private val theme: Theme by instance()
     private val rime: RimeSession by instance()
     private val commonKeyboardActionListener: CommonKeyboardActionListener by instance()
+    private val windowManager: BoardWindowManager by instance()
     private val popup: PopupDelegate by instance()
     private val enterKeyDisplay: EnterKeyDisplayDelegate by instance()
 
@@ -80,6 +82,8 @@ class KeyboardWindow(di: DI) :
 
     private val presetKeyboardIds = theme.presetKeyboards.keys.toList()
     private var currentKeyboardId = ""
+
+    fun currentKeyboardIdValue(): String = currentKeyboardId
 
     fun isSymbolKeyboard(): Boolean = currentKeyboardId.startsWith("sym_")
     private var lastKeyboardId = ""
@@ -265,11 +269,18 @@ class KeyboardWindow(di: DI) :
         return final
     }
 
-    fun switchKeyboard(to: String) {
+    fun switchKeyboard(to: String, recordHistory: Boolean = true) {
         val target = evalKeyboard(to)
         ContextCompat.getMainExecutor(service).execute {
             if (cachedKeyboards.containsKey(target)) {
                 if (target == currentKeyboardId) return@execute
+            }
+            if (recordHistory && currentKeyboardId.isNotEmpty() && target != currentKeyboardId) {
+                if (target == "default" || target == "letter") {
+                    windowManager.clearNavHistory()
+                } else {
+                    windowManager.pushNavKeyboard(currentKeyboardId)
+                }
             }
             detachCurrentView()
             attachKeyboard(target)
@@ -298,6 +309,9 @@ class KeyboardWindow(di: DI) :
     }
 
     override fun onStartInput(info: EditorInfo) {
+        if (!service.isPanelBackspaceGuarded()) {
+            windowManager.clearNavHistory()
+        }
         val targetKeyboard =
             when (info.imeOptions and EditorInfo.IME_FLAG_FORCE_ASCII) {
                 EditorInfo.IME_FLAG_FORCE_ASCII -> ".ascii"
