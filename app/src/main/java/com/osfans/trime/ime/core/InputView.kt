@@ -176,10 +176,12 @@ class InputView(
 
     private fun applyWindowHeight() {
         val pad = keyboardBottomPaddingPx
-        bottomPaddingSpace.updateLayoutParams {
-            height = if (currentFlushBottom) 0 else pad
+        if (bottomPaddingSpace.layoutParams != null) {
+            bottomPaddingSpace.updateLayoutParams {
+                height = if (currentFlushBottom) 0 else pad
+            }
         }
-        if (currentKeyboardBaseHeight > 0) {
+        if (currentKeyboardBaseHeight > 0 && windowManager.view.layoutParams != null) {
             windowManager.view.updateLayoutParams {
                 height = if (currentFlushBottom) currentKeyboardBaseHeight + pad else currentKeyboardBaseHeight
             }
