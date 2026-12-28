@@ -49,6 +49,7 @@ android {
 
     buildTypes {
         release {
+            applicationIdSuffix = ".custom"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -63,9 +64,9 @@ android {
                         keyAlias = project.signKeyAlias
                         keyPassword = project.signKeyPwd
                     }
-                }
+                } ?: signingConfigs.getByName("debug")
 
-            resValue("string", "trime_app_name", "@string/app_name_release")
+            resValue("string", "trime_app_name", "@string/app_name_debug")
         }
         debug {
             applicationIdSuffix = ".custom"

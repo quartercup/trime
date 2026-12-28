@@ -43,7 +43,7 @@ jobs:
         id: jni-cache
         with:
           path: "app/prebuilt"
-          key: ubuntu-26.04-trime-jni-custom-arm64-${{ steps.cache-hash.outputs.native-cache-hash }}
+          key: ubuntu-26.04-trime-jni-custom-release-arm64-${{ steps.cache-hash.outputs.native-cache-hash }}
 
       - name: Restore persistent debug keystore
         shell: bash
@@ -55,17 +55,20 @@ jobs:
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
           fi
 
-      - name: Build custom debug APK (arm64-v8a)
-        run: make debug
+      - name: Build custom release APK (arm64-v8a)
+        run: make release
 
       - name: Save JNI cache
         if: ${{ !steps.jni-cache.outputs.cache-hit }}
         shell: bash
-        run: cp -R app/build/intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib app/prebuilt
+        run: |
+          LIB_DIR=$(find app/build/intermediates/stripped_native_libs -type d -name lib | head -n 1)
+          echo "Caching native libs from: $LIB_DIR"
+          cp -R "$LIB_DIR" app/prebuilt
 
       - name: Upload ARM64 APK
         uses: actions/upload-artifact@v7
         with:
           name: trime-custom-arm64-v8a
-          path: app/build/outputs/apk/debug/*arm64-v8a-*.apk
+          path: app/build/outputs/apk/release/*arm64-v8a-*.apk
           retention-days: 30
