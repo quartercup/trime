@@ -135,6 +135,7 @@ class BoardWindowManager(override val di: DI) : DIAware {
             when (val old = currentWindow!!) {
                 is KeyboardWindow -> pushNavKeyboard(old.currentKeyboardIdValue())
                 is ResidentWindow -> pushNavWindow(old.key)
+                else -> Unit
             }
         }
         val newView =
