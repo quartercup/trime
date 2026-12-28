@@ -62,6 +62,9 @@ sealed class BoardWindow(override val di: DI) : DIAware {
 
         open fun onCreateBarView(): View? = null
 
+        /** Returns true if the window handled the top-bar back button itself. */
+        open fun onBackClick(): Boolean = false
+
         override fun toString(): String = javaClass.name
     }
 }

@@ -10,7 +10,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [DatabaseBean::class], version = 5)
+@Database(entities = [DatabaseBean::class], version = 6)
 @TypeConverters(DatabaseBean.Converters::class)
 abstract class Database : RoomDatabase() {
     abstract fun databaseDao(): DatabaseDao
@@ -49,6 +49,16 @@ abstract class Database : RoomDatabase() {
             object : Migration(4, 5) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE ${DatabaseBean.TABLE_NAME} ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+                }
+            }
+
+        val MIGRATION_5_6 =
+            object : Migration(5, 6) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE ${DatabaseBean.TABLE_NAME} ADD COLUMN auto_tags TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE ${DatabaseBean.TABLE_NAME} ADD COLUMN manual_tags TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE ${DatabaseBean.TABLE_NAME} ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("UPDATE ${DatabaseBean.TABLE_NAME} SET manual_tags = tags WHERE tags != ''")
                 }
             }
     }

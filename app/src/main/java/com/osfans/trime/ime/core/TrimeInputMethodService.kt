@@ -546,6 +546,9 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         restarting: Boolean,
     ) {
         composingText = ""
+        attribute.packageName?.takeIf { it.isNotBlank() && it != packageName }?.let {
+            ClipboardHelper.lastActivePackage = it
+        }
         Timber.d("onStartInput: restarting=$restarting")
         val isNullType = attribute.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
         postRimeJob {

@@ -7,6 +7,7 @@ package com.osfans.trime.data.db
 import android.content.ClipData
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
@@ -21,8 +22,22 @@ data class DatabaseBean(
     val time: Long = System.currentTimeMillis(),
     val pinned: Boolean = false,
     val tags: String = "",
+    @ColumnInfo(name = "auto_tags")
+    val autoTags: String = "",
+    @ColumnInfo(name = "manual_tags")
+    val manualTags: String = "",
+    val source: String = "",
 ) {
-    fun tagList(): List<String> = parseTagString(tags)
+    fun autoTagList(): List<String> = parseTagString(autoTags)
+
+    fun manualTagList(): List<String> {
+        val m = parseTagString(manualTags)
+        if (m.isNotEmpty()) return m
+        // Fallback for legacy rows where only `tags` was populated
+        return if (autoTags.isBlank() && tags.isNotBlank()) parseTagString(tags) else emptyList()
+    }
+
+    fun tagList(): List<String> = (manualTagList() + autoTagList()).distinct()
 
     companion object {
         const val TABLE_NAME = "t_data"
@@ -41,9 +56,9 @@ data class DatabaseBean(
                 .distinct()
                 .joinToString(",")
 
-        fun fromClipData(clipData: ClipData): DatabaseBean? {
+        fun fromClipData(clipData: ClipData, sourcePackage: String = ""): DatabaseBean? {
             val str = clipData.getItemAt(0).text?.toString() ?: return null
-            return DatabaseBean(text = str)
+            return DatabaseBean(text = str, source = sourcePackage)
         }
 
         fun fromInputConnection(inputConnection: InputConnection): DatabaseBean? {

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2015 - 2025 Rime community
+ * SPDX-FileCopyrightText: 2015 - 2026 Rime community
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -30,6 +30,9 @@ object ClipboardHelper :
     CoroutineScope by CoroutineScope(SupervisorJob() + Dispatchers.Default) {
     private lateinit var clbDb: Database
     private lateinit var clbDao: DatabaseDao
+
+    @Volatile
+    var lastActivePackage: String = ""
 
     fun interface OnClipboardUpdateListener {
         fun onUpdate(bean: DatabaseBean)
@@ -98,11 +101,12 @@ object ClipboardHelper :
     }
 
     fun init(context: Context) {
+        AutoTagRuleManager.init(context)
         clipboardManager.addPrimaryClipChangedListener(this)
         clbDb =
             Room
                 .databaseBuilder(context, Database::class.java, "clipboard.db")
-                .addMigrations(Database.MIGRATION_3_4, Database.MIGRATION_4_5)
+                .addMigrations(Database.MIGRATION_3_4, Database.MIGRATION_4_5, Database.MIGRATION_5_6)
                 .build()
         clbDao = clbDb.databaseDao()
         enabledListener.onChange(enabledPref.key, enabledPref.getValue())
@@ -120,7 +124,70 @@ object ClipboardHelper :
 
     fun observeAllNewest() = clbDao.observeAllNewest()
 
-    suspend fun updateTags(id: Int, tags: String) = clbDao.updateTags(id, tags)
+    suspend fun updateManualTags(id: Int, manualTags: List<String>) {
+        val bean = clbDao.get(id) ?: return
+        val formattedManual = DatabaseBean.formatTagList(manualTags)
+        val merged = DatabaseBean.formatTagList(manualTags + bean.autoTagList())
+        clbDao.updateManualTags(id, formattedManual, merged)
+    }
+
+    suspend fun updateTags(id: Int, tags: String) {
+        updateManualTags(id, DatabaseBean.parseTagString(tags))
+    }
+
+    suspend fun addManualTagsToIds(ids: List<Int>, tagsToAdd: List<String>) {
+        if (ids.isEmpty() || tagsToAdd.isEmpty()) return
+        clbDb.withTransaction {
+            ids.forEach { id ->
+                val bean = clbDao.get(id) ?: return@forEach
+                val nextManual = (bean.manualTagList() + tagsToAdd).distinct()
+                val formattedManual = DatabaseBean.formatTagList(nextManual)
+                val merged = DatabaseBean.formatTagList(nextManual + bean.autoTagList())
+                clbDao.updateManualTags(id, formattedManual, merged)
+            }
+        }
+    }
+
+    suspend fun removeTagFromItem(id: Int, tag: String, isAuto: Boolean) {
+        val bean = clbDao.get(id) ?: return
+        if (isAuto) {
+            val nextAuto = bean.autoTagList().filterNot { it.equals(tag, ignoreCase = true) }
+            val formattedAuto = DatabaseBean.formatTagList(nextAuto)
+            val merged = DatabaseBean.formatTagList(bean.manualTagList() + nextAuto)
+            clbDao.updateAutoTags(id, formattedAuto, merged)
+        } else {
+            val nextManual = bean.manualTagList().filterNot { it.equals(tag, ignoreCase = true) }
+            updateManualTags(id, nextManual)
+        }
+    }
+
+    suspend fun renameManualTagOnItem(id: Int, oldTag: String, newTag: String) {
+        val clean = newTag.trim().removePrefix("#")
+        if (clean.isEmpty()) return
+        val bean = clbDao.get(id) ?: return
+        val nextManual = bean.manualTagList().map {
+            if (it.equals(oldTag, ignoreCase = true)) clean else it
+        }.distinct()
+        updateManualTags(id, nextManual)
+    }
+
+    /** 仅重新计算 auto_tags，绝不覆盖用户的 manual_tags */
+    suspend fun reapplyAutoTagsToAll(): Int {
+        val all = clbDao.getAllOrderedNewest()
+        var updated = 0
+        clbDb.withTransaction {
+            all.forEach { bean ->
+                val computed = AutoTagRuleManager.evaluate(bean.text ?: "", bean.source)
+                val formattedAuto = DatabaseBean.formatTagList(computed)
+                if (formattedAuto != bean.autoTags) {
+                    val merged = DatabaseBean.formatTagList(bean.manualTagList() + computed)
+                    clbDao.updateAutoTags(bean.id, formattedAuto, merged)
+                    updated++
+                }
+            }
+        }
+        return updated
+    }
 
     suspend fun getAllTags(): List<String> =
         clbDao.getAllOrderedNewest()
@@ -133,12 +200,18 @@ object ClipboardHelper :
         selectedTags: Set<String>,
         sort: ClipSortOrder,
         requireTagged: Boolean = false,
+        startTimeMs: Long? = null,
+        endTimeMs: Long? = null,
     ): List<DatabaseBean> {
+        val nowMs = System.currentTimeMillis()
         val tokens = query.trim()
             .split(Regex("\\s+"))
             .filter { it.isNotEmpty() }
 
         val filtered = all.filter { bean ->
+            if (startTimeMs != null && bean.time < startTimeMs) return@filter false
+            if (endTimeMs != null && bean.time > endTimeMs) return@filter false
+
             val beanTags = bean.tagList()
             if (requireTagged && selectedTags.isEmpty() && beanTags.isEmpty()) {
                 return@filter false
@@ -147,17 +220,36 @@ object ClipboardHelper :
                 return@filter false
             }
             if (tokens.isEmpty()) return@filter true
+
             val textLower = (bean.text ?: "").lowercase()
-            val tagsLower = beanTags.map { it.lowercase() }
+            val manualLower = bean.manualTagList().map { it.lowercase() }
+            val autoLower = bean.autoTagList().map { it.lowercase() }
+            val allTagsLower = beanTags.map { it.lowercase() }
+
             tokens.all { rawToken ->
                 val token = rawToken.lowercase()
-                if (token.startsWith("#") && token.length > 1) {
-                    val tagQuery = token.substring(1)
-                    tagsLower.any { it.contains(tagQuery) || isSubsequence(tagQuery, it) }
-                } else {
-                    textLower.contains(token) ||
-                        tagsLower.any { it.contains(token) } ||
-                        isSubsequence(token, textLower)
+                when {
+                    token.startsWith("#auto:") && token.length > 6 -> {
+                        val q = token.substring(6)
+                        autoLower.any { it.contains(q) || isSubsequence(q, it) }
+                    }
+                    token.startsWith("#manual:") && token.length > 8 -> {
+                        val q = token.substring(8)
+                        manualLower.any { it.contains(q) || isSubsequence(q, it) }
+                    }
+                    token.startsWith("#") && token.length > 1 -> {
+                        val tagQuery = token.substring(1)
+                        allTagsLower.any { it.contains(tagQuery) || isSubsequence(tagQuery, it) }
+                    }
+                    ClipTimeUtils.parseRangeToken(token, nowMs) != null -> {
+                        ClipTimeUtils.matchesTimeToken(bean.time, token, nowMs)
+                    }
+                    else -> {
+                        textLower.contains(token) ||
+                            allTagsLower.any { it.contains(token) } ||
+                            ClipTimeUtils.matchesTimeToken(bean.time, token, nowMs) ||
+                            isSubsequence(token, textLower)
+                    }
                 }
             }
         }
@@ -256,10 +348,15 @@ object ClipboardHelper :
         id: Int,
         text: String,
     ) {
+        val existing = clbDao.get(id)
+        val source = existing?.source ?: ""
+        val autoTags = AutoTagRuleManager.evaluate(text, source)
+        val formattedAuto = DatabaseBean.formatTagList(autoTags)
+        val merged = DatabaseBean.formatTagList((existing?.manualTagList() ?: emptyList()) + autoTags)
         lastBean?.let {
-            if (id == it.id) updateLastBean(it.copy(text = text))
+            if (id == it.id) updateLastBean(it.copy(text = text, autoTags = formattedAuto, tags = merged))
         }
-        clbDao.updateText(id, text)
+        clbDao.updateTextAndAutoTags(id, text, formattedAuto, merged)
     }
 
     suspend fun delete(id: Int) {
@@ -279,14 +376,6 @@ object ClipboardHelper :
     private var lastClipTimestamp = -1L
     private var lastClipHash = 0
 
-    /**
-     * 此方法设置监听剪贴板变化，如有新的剪贴内容，就启动选定的剪贴板管理器
-     *
-     * - [compareRules] 比较规则。每次通知剪贴板管理器，都会保存 ClipBoardCompare 处理过的 string。
-     * 如果两次处理过的内容不变，则不通知。
-     *
-     * - [outputRules] 输出规则。如果剪贴板内容与规则匹配，则不通知剪贴板管理器。
-     */
     override fun onPrimaryClipChanged() {
         val clip = clipboardManager.primaryClip ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -302,17 +391,28 @@ object ClipboardHelper :
         }
         launch {
             mutex.withLock {
-                val bean = DatabaseBean.fromClipData(clip) ?: return@withLock
-                if (bean.text.isNullOrBlank()) return@withLock
-                if (bean.text.matchesAny(outputRules) ||
-                    bean.text.removeRegexSet(compareRules).isEmpty()
+                val srcPkg = lastActivePackage
+                val rawBean = DatabaseBean.fromClipData(clip, srcPkg) ?: return@withLock
+                val text = rawBean.text
+                if (text.isNullOrBlank()) return@withLock
+                if (text.matchesAny(outputRules) ||
+                    text.removeRegexSet(compareRules).isEmpty()
                 ) {
                     return@withLock
                 }
+                val autoTags = AutoTagRuleManager.evaluate(text, srcPkg)
+                val formattedAuto = DatabaseBean.formatTagList(autoTags)
+                val bean = rawBean.copy(
+                    autoTags = formattedAuto,
+                    tags = formattedAuto,
+                )
                 try {
-                    clbDao.find(bean.text)?.let {
-                        updateLastBean(it.copy(time = bean.time))
-                        clbDao.updateTime(it.id, bean.time)
+                    clbDao.find(text)?.let { existing ->
+                        val merged = DatabaseBean.formatTagList(existing.manualTagList() + autoTags)
+                        val updated = existing.copy(time = bean.time, autoTags = formattedAuto, tags = merged)
+                        updateLastBean(updated)
+                        clbDao.updateTime(existing.id, bean.time)
+                        clbDao.updateAutoTags(existing.id, formattedAuto, merged)
                         return@withLock
                     }
                     val insertedBean =

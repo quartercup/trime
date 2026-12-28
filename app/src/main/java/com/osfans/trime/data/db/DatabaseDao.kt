@@ -61,6 +61,28 @@ interface DatabaseDao {
         tags: String,
     )
 
+    @Query("UPDATE ${DatabaseBean.TABLE_NAME} SET manual_tags=:manualTags, tags=:legacyTags WHERE id=:id")
+    suspend fun updateManualTags(
+        id: Int,
+        manualTags: String,
+        legacyTags: String,
+    )
+
+    @Query("UPDATE ${DatabaseBean.TABLE_NAME} SET auto_tags=:autoTags, tags=:legacyTags WHERE id=:id")
+    suspend fun updateAutoTags(
+        id: Int,
+        autoTags: String,
+        legacyTags: String,
+    )
+
+    @Query("UPDATE ${DatabaseBean.TABLE_NAME} SET text=:newText, auto_tags=:autoTags, tags=:legacyTags WHERE id=:id")
+    suspend fun updateTextAndAutoTags(
+        id: Int,
+        newText: String,
+        autoTags: String,
+        legacyTags: String,
+    )
+
     @Query("SELECT * FROM ${DatabaseBean.TABLE_NAME} ORDER BY pinned DESC, time DESC")
     fun observeAllNewest(): Flow<List<DatabaseBean>>
 

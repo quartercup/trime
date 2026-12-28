@@ -63,7 +63,16 @@ abstract class ClipboardAdapter(
     var batchMode: Boolean = false
         private set
 
+    var focusedBeanId: Int = -1
+        private set
+
     private val selectedIds = LinkedHashSet<Int>()
+
+    fun setFocusedBean(id: Int) {
+        if (focusedBeanId == id) return
+        focusedBeanId = id
+        notifyDataSetChanged()
+    }
 
     fun getSelectedIds(): List<Int> = selectedIds.toList()
 
@@ -107,16 +116,19 @@ abstract class ClipboardAdapter(
             setBean(
                 text = excerptText(fullText),
                 charCount = fullText.length,
-                tags = bean.tagList(),
+                timeMs = bean.time,
+                manualTags = bean.manualTagList(),
+                autoTags = bean.autoTagList(),
                 pinned = bean.pinned,
                 batchMode = batchMode,
                 selected = bean.id in selectedIds,
+                focused = !batchMode && bean.id == focusedBeanId,
             )
             pinBtn.setOnClickListener {
                 if (bean.pinned) onUnpin(bean.id) else onPin(bean.id)
             }
-            previewBtn.setOnClickListener {
-                onPreview(bean)
+            editBtn.setOnClickListener {
+                onEdit(bean.id)
             }
             root.setOnClickListener {
                 if (batchMode) {
@@ -136,23 +148,19 @@ abstract class ClipboardAdapter(
                 val menu = popup.menu
                 val iconTint = ctx.styledColor(android.R.attr.colorControlNormal)
 
-                menu.add("预览全文").setOnMenuItemClickListener {
-                    onPreview(bean)
-                    true
+                menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
+                    onEdit(bean.id)
                 }
                 menu.add("编辑标签").setOnMenuItemClickListener {
                     onEditTags(bean.id)
                     true
                 }
-                menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
-                    onEdit(bean.id)
-                }
                 if (bean.pinned) {
-                    menu.item(R.string.simple_key_unpin, R.drawable.ic_outline_push_pin_24, iconTint) {
+                    menu.item(R.string.simple_key_unpin, R.drawable.ic_clip_pin_top_24, iconTint) {
                         onUnpin(bean.id)
                     }
                 } else {
-                    menu.item(R.string.simple_key_pin, R.drawable.ic_baseline_push_pin_24, iconTint) {
+                    menu.item(R.string.simple_key_pin, R.drawable.ic_clip_pin_top_24, iconTint) {
                         onPin(bean.id)
                     }
                 }
@@ -196,8 +204,6 @@ abstract class ClipboardAdapter(
     }
 
     abstract fun onPaste(bean: DatabaseBean)
-
-    abstract fun onPreview(bean: DatabaseBean)
 
     abstract fun onEditTags(id: Int)
 

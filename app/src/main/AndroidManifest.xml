@@ -110,8 +110,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             android:label="@string/edit"
             android:launchMode="singleInstance"
             android:taskAffinity=".ui.main.LiquidKeyboardEditActivity"
-            android:theme="@style/Theme.DialogTheme"
-            android:windowSoftInputMode="stateAlwaysVisible|adjustPan" />
+            android:theme="@style/Theme.ClipPanelTheme"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
 
         <activity
             android:name=".ui.main.ClipSearchActivity"
@@ -121,8 +121,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             android:label="查找剪贴板"
             android:launchMode="singleInstance"
             android:taskAffinity=".ui.main.ClipSearchActivity"
-            android:theme="@style/Theme.DialogTheme"
-            android:windowSoftInputMode="stateAlwaysVisible|adjustPan" />
+            android:theme="@style/Theme.ClipPanelTheme"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
 
         <activity
             android:name=".ui.main.ClipTagActivity"
@@ -132,8 +132,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
             android:label="编辑标签"
             android:launchMode="singleInstance"
             android:taskAffinity=".ui.main.ClipTagActivity"
-            android:theme="@style/Theme.DialogTheme"
-            android:windowSoftInputMode="stateAlwaysVisible|adjustPan" />
+            android:theme="@style/Theme.ClipPanelTheme"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
+        <activity
+            android:name=".ui.main.ClipBatchPasteActivity"
+            android:autoRemoveFromRecents="true"
+            android:directBootAware="true"
+            android:excludeFromRecents="true"
+            android:label="批量粘贴设置"
+            android:launchMode="singleInstance"
+            android:taskAffinity=".ui.main.ClipBatchPasteActivity"
+            android:theme="@style/Theme.ClipPanelTheme"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
+        <activity
+            android:name=".ui.main.ClipAutoTagRulesActivity"
+            android:autoRemoveFromRecents="true"
+            android:directBootAware="true"
+            android:excludeFromRecents="true"
+            android:label="自动标签规则"
+            android:launchMode="singleInstance"
+            android:taskAffinity=".ui.main.ClipAutoTagRulesActivity"
+            android:theme="@style/Theme.ClipPanelTheme"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Using an activity alias to disable/enable the app icon in the launcher -->
         <activity-alias

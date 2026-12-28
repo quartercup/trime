@@ -10,29 +10,61 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import com.osfans.trime.data.db.ClipTimeUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import splitties.dimensions.dp
 import splitties.systemservices.inputMethodManager
 
 object ClipboardSearchState {
+    data class TimeFilter(
+        val startMs: Long? = null,
+        val endMs: Long? = null,
+        val label: String = "",
+    )
+
     val query = MutableStateFlow("")
+    val timeFilter = MutableStateFlow(TimeFilter())
 
     @Volatile
     private var pendingReopenTab: Int? = null
 
-    fun requestReopenTab(tab: Int) {
-        pendingReopenTab = tab
+    @Volatile
+    private var pendingFocusBeanId: Int = -1
+
+    @Volatile
+    private var pendingPasteText: String? = null
+
+    fun clearTimeFilter() {
+        timeFilter.value = TimeFilter()
     }
 
-    fun consumeReopenTab(): Int? {
-        val tab = pendingReopenTab
+    fun requestReopenTab(tab: Int, focusBeanId: Int = -1) {
+        pendingReopenTab = tab
+        pendingFocusBeanId = focusBeanId
+    }
+
+    fun consumeReopenRequest(): Pair<Int, Int>? {
+        val tab = pendingReopenTab ?: return null
+        val focus = pendingFocusBeanId
         pendingReopenTab = null
-        return tab
+        pendingFocusBeanId = -1
+        return tab to focus
+    }
+
+    fun setPendingPasteText(text: String) {
+        pendingPasteText = text
+    }
+
+    fun consumePendingPasteText(): String? {
+        val t = pendingPasteText
+        pendingPasteText = null
+        return t
     }
 
     fun launch(context: Context, tab: Int) {
@@ -49,22 +81,31 @@ class ClipSearchActivity : Activity() {
     companion object {
         const val EXTRA_TAB = "clip_search_tab"
         const val EXTRA_QUERY = "clip_search_query"
+        private const val DAY_MS = 24L * 60L * 60L * 1000L
     }
 
     private lateinit var editText: EditText
+    private lateinit var startInput: EditText
+    private lateinit var endInput: EditText
+    private lateinit var presetRow: LinearLayout
     private var returnTab: Int = 0
+    private var selectedPreset: Int = 0 // 0=不限, 1=今天, 2=昨天, 3=近7天, 4=近30天, 5=自定义
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.attributes.gravity = Gravity.TOP
+        ClipPanelStyle.configureFloatingWindow(this)
         returnTab = intent.getIntExtra(EXTRA_TAB, 0)
         val initialQuery = intent.getStringExtra(EXTRA_QUERY) ?: ""
 
-        editText = EditText(this).apply {
-            hint = "输入关键词查找剪贴板…"
+        val title = ClipPanelStyle.makeTitle(this, "查找剪贴板")
+        val hintSub = ClipPanelStyle.makeSubLabel(
+            this,
+            "支持模糊关键词、#标签、具体时间(12/28、14:35、Mon)或范围(12/20..12/28)",
+        )
+
+        editText = ClipPanelStyle.makeEditText(this, "输入关键词 / #标签 / 日期…", singleLine = true).apply {
             setText(initialQuery)
             setSelection(initialQuery.length)
-            isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -76,17 +117,47 @@ class ClipSearchActivity : Activity() {
             }
         }
 
-        val clearBtn = Button(this).apply {
-            text = "清空"
+        val timeTitle = ClipPanelStyle.makeSubLabel(this, "按时间筛选")
+        presetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val presetScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(presetRow)
+        }
+
+        startInput = ClipPanelStyle.makeEditText(this, "起始(如 12/20)", singleLine = true)
+        endInput = ClipPanelStyle.makeEditText(this, "结束(如 12/28)", singleLine = true)
+        val rangeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(startInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                ClipPanelStyle.makeSubLabel(this@ClipSearchActivity, " ~ ").apply {
+                    setPadding(dp(4), 0, dp(4), 0)
+                },
+            )
+            addView(endInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        rebuildPresets()
+
+        val clearBtn = ClipPanelStyle.makeActionBtn(this, "清空").apply {
             setOnClickListener {
                 ClipboardSearchState.query.value = ""
+                ClipboardSearchState.clearTimeFilter()
                 ClipboardSearchState.requestReopenTab(returnTab)
                 finish()
             }
         }
-
-        val searchBtn = Button(this).apply {
-            text = "查找"
+        val cancelBtn = ClipPanelStyle.makeActionBtn(this, "取消").apply {
+            setOnClickListener {
+                ClipboardSearchState.requestReopenTab(returnTab)
+                finish()
+            }
+        }
+        val searchBtn = ClipPanelStyle.makeActionBtn(this, "查找", primary = true).apply {
             setOnClickListener { applyAndClose() }
         }
 
@@ -94,38 +165,137 @@ class ClipSearchActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             addView(clearBtn)
-            addView(searchBtn)
+            addView(View(this@ClipSearchActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(cancelBtn)
+            addView(
+                searchBtn,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = dp(8)
+                },
+            )
         }
 
-        val container = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val p = dp(16)
-            setPadding(p, p, p, dp(8))
+            addView(title)
+            addView(
+                hintSub,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(3) },
+            )
             addView(
                 editText,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
+                ).apply { topMargin = dp(8) },
+            )
+            addView(
+                timeTitle,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(10) },
+            )
+            addView(
+                presetScroll,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(6) },
+            )
+            addView(
+                rangeRow,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) },
             )
             addView(
                 btnRow,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
+                ).apply { topMargin = dp(12) },
             )
         }
 
-        setContentView(container)
+        setContentView(
+            ClipPanelStyle.wrapInFloatingCard(this, content) {
+                ClipboardSearchState.requestReopenTab(returnTab)
+                finish()
+            },
+        )
         editText.requestFocus()
-        editText.post {
-            inputMethodManager.showSoftInput(editText, 0)
+        editText.post { inputMethodManager.showSoftInput(editText, 0) }
+    }
+
+    private fun rebuildPresets() {
+        presetRow.removeAllViews()
+        val labels = listOf("不限", "今天", "昨天", "近7天", "近30天")
+        labels.forEachIndexed { idx, label ->
+            val chip = ClipPanelStyle.makeChip(this, label, active = selectedPreset == idx).apply {
+                setOnClickListener {
+                    selectedPreset = idx
+                    startInput.setText("")
+                    endInput.setText("")
+                    rebuildPresets()
+                }
+            }
+            presetRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6) },
+            )
         }
     }
 
     private fun applyAndClose() {
-        ClipboardSearchState.query.value = editText.text?.toString()?.trim() ?: ""
+        val q = editText.text?.toString()?.trim() ?: ""
+        ClipboardSearchState.query.value = q
+
+        val now = System.currentTimeMillis()
+        val sText = startInput.text?.toString()?.trim() ?: ""
+        val eText = endInput.text?.toString()?.trim() ?: ""
+
+        val tf = when {
+            sText.isNotEmpty() || eText.isNotEmpty() -> {
+                val sMs = ClipTimeUtils.parseDateOrTimeBound(sText, isEnd = false, nowMs = now)
+                val eMs = ClipTimeUtils.parseDateOrTimeBound(eText, isEnd = true, nowMs = now)
+                val lbl = when {
+                    sText.isNotEmpty() && eText.isNotEmpty() -> "$sText~$eText"
+                    sText.isNotEmpty() -> "${sText}起"
+                    else -> "至$eText"
+                }
+                ClipboardSearchState.TimeFilter(sMs, eMs, lbl)
+            }
+            selectedPreset == 1 -> ClipboardSearchState.TimeFilter(
+                ClipTimeUtils.startOfToday(now),
+                ClipTimeUtils.endOfToday(now),
+                "今天",
+            )
+            selectedPreset == 2 -> ClipboardSearchState.TimeFilter(
+                ClipTimeUtils.parseDateOrTimeBound("昨天", isEnd = false, nowMs = now),
+                ClipTimeUtils.parseDateOrTimeBound("昨天", isEnd = true, nowMs = now),
+                "昨天",
+            )
+            selectedPreset == 3 -> ClipboardSearchState.TimeFilter(
+                now - 7L * DAY_MS,
+                null,
+                "近7天",
+            )
+            selectedPreset == 4 -> ClipboardSearchState.TimeFilter(
+                now - 30L * DAY_MS,
+                null,
+                "近30天",
+            )
+            else -> ClipboardSearchState.TimeFilter()
+        }
+        ClipboardSearchState.timeFilter.value = tf
         ClipboardSearchState.requestReopenTab(returnTab)
         finish()
     }

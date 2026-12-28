@@ -6,9 +6,17 @@
 package com.osfans.trime.ime.segments
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
+import android.widget.ImageView
+import com.mikepenz.iconics.IconicsDrawable
+import com.mikepenz.iconics.utils.sizeDp
 import com.osfans.trime.R
 import com.osfans.trime.data.theme.ThemeScope
-import com.osfans.trime.ime.bar.ui.ToolButton
+import com.osfans.trime.ime.keyboard.GestureFrame
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.bottomOfParent
 import splitties.views.dsl.constraintlayout.centerHorizontally
@@ -26,15 +34,49 @@ class SegmentsUi(override val ctx: Context, private val scope: ThemeScope) : Ui 
         itemAnimator = null
     }
 
-    val selectButton = ToolButton(ctx, R.drawable.ic_baseline_select_all_24, scope)
+    // 顶部工具栏四个图标：撤销、重做（复用全键盘工具栏素材）、退格、换行
+    val undoButton = makeIconAction(iconicsName = "cmd_reply")
+    val redoButton = makeIconAction(iconicsName = "cmd_share")
+    val backspaceButton = makeIconAction(resId = R.drawable.ic_baseline_backspace_24, repeatable = true)
+    val enterButton = makeIconAction(resId = R.drawable.ic_clip_return_24)
 
-    val shareButton = ToolButton(ctx, R.drawable.ic_baseline_share_24, scope)
+    private fun makeIconAction(
+        resId: Int = 0,
+        iconicsName: String? = null,
+        repeatable: Boolean = false,
+    ): GestureFrame = GestureFrame(ctx).apply {
+        isRepeatable = repeatable
+        val iv = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            tag = "icon"
+            if (iconicsName != null) {
+                setImageDrawable(
+                    IconicsDrawable(ctx, iconicsName).apply {
+                        sizeDp = 18
+                    },
+                )
+            } else if (resId != 0) {
+                setImageResource(resId)
+            }
+        }
+        add(
+            iv,
+            splitties.views.dsl.core.lParams(ctx.dp(19), ctx.dp(19)) {
+                gravity = Gravity.CENTER
+            },
+        )
+    }
 
-    val searchButton = ToolButton(ctx, R.drawable.ic_baseline_search_24, scope)
-
-    val starButton = ToolButton(ctx, R.drawable.ic_baseline_star_24, scope)
-
-    val copyButton = ToolButton(ctx, R.drawable.ic_baseline_content_copy_24, scope)
+    private fun iconRipple(): RippleDrawable {
+        val c = scope.colors.keyTextColor
+        val ripple = Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = ctx.dp(4f)
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(ColorStateList.valueOf(ripple), null, mask)
+    }
 
     override val root = constraintLayout {
         add(
@@ -47,25 +89,16 @@ class SegmentsUi(override val ctx: Context, private val scope: ThemeScope) : Ui 
         )
     }
 
-    fun setSelectButtonToSelectAll() {
-        selectButton.setIcon(R.drawable.ic_baseline_select_all_24)
-    }
-
-    fun setSelectButtonToDeselect() {
-        selectButton.setIcon(R.drawable.ic_baseline_deselect_24)
-    }
-
-    fun updateButtons(enabled: Boolean) {
-        shareButton.isEnabled = enabled
-        searchButton.isEnabled = enabled
-        starButton.isEnabled = enabled
-        copyButton.isEnabled = enabled
+    init {
+        refreshColors()
     }
 
     /** Restyles the toolbar buttons after a scheme switch. */
     fun refreshColors() {
-        listOf(selectButton, shareButton, searchButton, starButton, copyButton).forEach {
-            it.refreshColors()
+        val tint = scope.colors.candidateTextColor
+        listOf(undoButton, redoButton, backspaceButton, enterButton).forEach { btn ->
+            btn.background = iconRipple()
+            btn.findViewWithTag<ImageView>("icon")?.imageTintList = ColorStateList.valueOf(tint)
         }
     }
 }

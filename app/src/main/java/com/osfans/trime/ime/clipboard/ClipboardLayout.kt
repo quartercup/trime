@@ -33,27 +33,36 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
 
     val statusBar: LinearLayout
     val searchChip: TextView
-    val sortChip: TextView
+    val timeFilterChip: TextView
     val tagFilterChip: TextView
+    val sortChip: TextView
 
     val viewPager = ViewPager2(context)
 
-    // 右侧竖列工具栏（参考用户构图：退格、换行、回到顶部、排序、批量、清空）
+    // 右侧竖列工具栏：固定窗口 | 一键回顶部 | 排序 | 批量管理 | 清空
     val rightRail: LinearLayout
-    val railBackspaceBtn: GestureFrame
-    val railEnterBtn: GestureFrame
+    val railLockBtn: GestureFrame
     val railTopBtn: GestureFrame
     val railSortBtn: GestureFrame
     val railBatchBtn: GestureFrame
     val railClearBtn: GestureFrame
 
+    // 批量粘贴分隔符快捷栏
+    val batchPasteOptionsBar: LinearLayout
+    val pasteSpaceBtn: TextView
+    val pasteNewlineBtn: TextView
+    val pasteJoinBtn: TextView
+    val pasteRegexBtn: TextView
+
     val batchBar: LinearLayout
     val batchSelectAllBtn: TextView
+    val batchTagBtn: TextView
     val batchPinBtn: TextView
-    val batchUnpinBtn: TextView
     val batchPasteBtn: TextView
     val batchDeleteBtn: TextView
     val batchDoneBtn: TextView
+
+    private var lockedState: Boolean = false
 
     private fun makeChip(): TextView = TextView(context).apply {
         textSize = 11.5f
@@ -64,41 +73,27 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
 
     private fun makeBatchBtn(label: String): TextView = TextView(context).apply {
         text = label
-        textSize = 12f
+        textSize = 11.5f
         gravity = Gravity.CENTER
         maxLines = 1
         isClickable = true
     }
 
-    private fun makeRailIconBtn(iconRes: Int, repeatable: Boolean = false): GestureFrame =
+    private fun makeRailIconBtn(iconRes: Int): GestureFrame =
         GestureFrame(context).apply {
-            isRepeatable = repeatable
             add(
                 ImageView(context).apply {
                     setImageResource(iconRes)
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                     tag = "icon"
                 },
-                lParams(context.dp(18), context.dp(18)) {
+                lParams(context.dp(19), context.dp(19)) {
                     gravity = Gravity.CENTER
                 },
             )
         }
 
-    private fun makeRailTextBtn(label: String): GestureFrame =
-        GestureFrame(context).apply {
-            add(
-                TextView(context).apply {
-                    text = label
-                    textSize = 15f
-                    gravity = Gravity.CENTER
-                    tag = "text"
-                },
-                lParams(matchParent, matchParent),
-            )
-        }
-
-    private fun pillRipple(fill: Int, radiusDp: Float): RippleDrawable {
+    private fun pillRipple(fill: Int, radiusDp: Float = 4f): RippleDrawable {
         val c = scope.colors.keyTextColor
         val ripple = Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
         val r = context.dp(radiusDp)
@@ -119,36 +114,28 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
         orientation = VERTICAL
 
         searchChip = makeChip()
-        sortChip = makeChip()
+        timeFilterChip = makeChip()
         tagFilterChip = makeChip()
+        sortChip = makeChip()
         statusBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
-            addView(
-                searchChip,
-                LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = context.dp(6)
-                },
-            )
-            addView(
-                tagFilterChip,
-                LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = context.dp(6)
-                },
-            )
-            addView(
-                sortChip,
-                LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-            )
+            listOf(searchChip, timeFilterChip, tagFilterChip, sortChip).forEachIndexed { idx, chip ->
+                addView(
+                    chip,
+                    LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (idx > 0) leftMargin = context.dp(6)
+                    },
+                )
+            }
         }
 
-        railBackspaceBtn = makeRailIconBtn(R.drawable.ic_baseline_backspace_24, repeatable = true)
-        railEnterBtn = makeRailTextBtn("↵")
-        railTopBtn = makeRailIconBtn(R.drawable.ic_baseline_expand_less_24)
-        railSortBtn = makeRailIconBtn(R.drawable.ic_round_view_list_24)
-        railBatchBtn = makeRailIconBtn(R.drawable.ic_baseline_select_all_24)
+        railLockBtn = makeRailIconBtn(R.drawable.ic_baseline_lock_open_24)
+        railTopBtn = makeRailIconBtn(R.drawable.ic_clip_scroll_top_24)
+        railSortBtn = makeRailIconBtn(R.drawable.ic_clip_sort_24)
+        railBatchBtn = makeRailIconBtn(R.drawable.ic_clip_batch_24)
         railClearBtn = makeRailIconBtn(R.drawable.ic_baseline_delete_sweep_24)
 
         val railGap = context.dp(4)
@@ -156,8 +143,7 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
             orientation = VERTICAL
             setPadding(0, context.dp(4), context.dp(4), context.dp(4))
             listOf(
-                railBackspaceBtn,
-                railEnterBtn,
+                railLockBtn,
                 railTopBtn,
                 railSortBtn,
                 railBatchBtn,
@@ -175,13 +161,34 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
         val middleRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             addView(viewPager, LayoutParams(0, matchParent, 1f))
-            addView(rightRail, LayoutParams(context.dp(46), matchParent))
+            addView(rightRail, LayoutParams(context.dp(44), matchParent))
+        }
+
+        pasteSpaceBtn = makeBatchBtn("空格拼接")
+        pasteNewlineBtn = makeBatchBtn("换行拼接")
+        pasteJoinBtn = makeBatchBtn("直接拼接")
+        pasteRegexBtn = makeBatchBtn("正则/自定义…")
+        batchPasteOptionsBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            val p = context.dp(4)
+            setPadding(p, p, p, 0)
+            val gap = context.dp(4)
+            listOf(pasteSpaceBtn, pasteNewlineBtn, pasteJoinBtn, pasteRegexBtn).forEachIndexed { idx, btn ->
+                addView(
+                    btn,
+                    LayoutParams(0, matchParent, 1f).apply {
+                        if (idx > 0) leftMargin = gap
+                    },
+                )
+            }
         }
 
         batchSelectAllBtn = makeBatchBtn("全选")
+        batchTagBtn = makeBatchBtn("加标签")
         batchPinBtn = makeBatchBtn("置顶")
-        batchUnpinBtn = makeBatchBtn("取消置顶")
-        batchPasteBtn = makeBatchBtn("合并粘贴")
+        batchPasteBtn = makeBatchBtn("粘贴")
         batchDeleteBtn = makeBatchBtn("删除")
         batchDoneBtn = makeBatchBtn("完成")
 
@@ -194,8 +201,8 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
             val gap = context.dp(4)
             listOf(
                 batchSelectAllBtn,
+                batchTagBtn,
                 batchPinBtn,
-                batchUnpinBtn,
                 batchPasteBtn,
                 batchDeleteBtn,
                 batchDoneBtn,
@@ -211,47 +218,67 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
 
         addView(statusBar, LayoutParams(matchParent, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(middleRow, LayoutParams(matchParent, 0, 1f))
-        addView(batchBar, LayoutParams(matchParent, context.dp(40)))
+        addView(batchPasteOptionsBar, LayoutParams(matchParent, context.dp(34)))
+        addView(batchBar, LayoutParams(matchParent, context.dp(38)))
 
         refreshColors()
+    }
+
+    fun setWindowLocked(locked: Boolean) {
+        lockedState = locked
+        val iv = railLockBtn.findViewWithTag<ImageView>("icon")
+        iv?.setImageResource(
+            if (locked) R.drawable.ic_baseline_lock_24 else R.drawable.ic_baseline_lock_open_24,
+        )
+        railLockBtn.background = pillRipple(
+            if (locked) scope.colors.hilitedKeyBackColor else scope.colors.offKeyBackColor,
+            4f,
+        )
+        iv?.setColorFilter(
+            if (locked) scope.colors.hilitedCandidateTextColor else scope.colors.keyTextColor,
+        )
     }
 
     fun refreshColors() {
         setBackgroundColor(scope.colors.keyboardBackColor)
         statusBar.setBackgroundColor(scope.colors.offKeyBackColor)
-        searchChip.setTextColor(scope.colors.hilitedCandidateTextColor)
-        searchChip.background = pillRipple(scope.colors.hilitedKeyBackColor, 10f)
-        tagFilterChip.setTextColor(scope.colors.hilitedCandidateTextColor)
-        tagFilterChip.background = pillRipple(scope.colors.hilitedKeyBackColor, 10f)
+        listOf(searchChip, timeFilterChip, tagFilterChip).forEach {
+            it.setTextColor(scope.colors.hilitedCandidateTextColor)
+            it.background = pillRipple(scope.colors.hilitedKeyBackColor, 4f)
+        }
         sortChip.setTextColor(scope.colors.keyTextColor)
-        sortChip.background = pillRipple(scope.colors.keyBackColor, 10f)
+        sortChip.background = pillRipple(scope.colors.keyBackColor, 4f)
 
         listOf(
-            railBackspaceBtn,
-            railEnterBtn,
             railTopBtn,
             railSortBtn,
             railBatchBtn,
             railClearBtn,
         ).forEach { btn ->
-            btn.background = pillRipple(scope.colors.offKeyBackColor, 6f)
+            btn.background = pillRipple(scope.colors.offKeyBackColor, 4f)
             btn.findViewWithTag<ImageView>("icon")?.setColorFilter(scope.colors.keyTextColor)
-            btn.findViewWithTag<TextView>("text")?.setTextColor(scope.colors.keyTextColor)
+        }
+        setWindowLocked(lockedState)
+
+        batchPasteOptionsBar.setBackgroundColor(scope.colors.offKeyBackColor)
+        listOf(pasteSpaceBtn, pasteNewlineBtn, pasteJoinBtn, pasteRegexBtn).forEach { btn ->
+            btn.setTextColor(scope.colors.hilitedCandidateTextColor)
+            btn.background = pillRipple(scope.colors.hilitedKeyBackColor, 4f)
         }
 
         batchBar.setBackgroundColor(scope.colors.offKeyBackColor)
         listOf(
             batchSelectAllBtn,
+            batchTagBtn,
             batchPinBtn,
-            batchUnpinBtn,
             batchPasteBtn,
             batchDeleteBtn,
             batchDoneBtn,
         ).forEach { btn ->
             btn.setTextColor(scope.colors.keyTextColor)
-            btn.background = pillRipple(scope.colors.keyBackColor, 6f)
+            btn.background = pillRipple(scope.colors.keyBackColor, 4f)
         }
         batchDoneBtn.setTextColor(scope.colors.hilitedCandidateTextColor)
-        batchDoneBtn.background = pillRipple(scope.colors.hilitedKeyBackColor, 6f)
+        batchDoneBtn.background = pillRipple(scope.colors.hilitedKeyBackColor, 4f)
     }
 }

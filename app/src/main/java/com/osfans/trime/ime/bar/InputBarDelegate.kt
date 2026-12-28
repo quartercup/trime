@@ -294,7 +294,9 @@ class InputBarDelegate(override val di: DI) :
             tabUi.setTitle(window.title)
             window.onCreateBarView()?.let { tabUi.addExternal(it, window.showTitle) }
             tabUi.setBackButtonOnClickListener {
-                windowManager.attachWindow(KeyboardWindow)
+                if (!window.onBackClick()) {
+                    windowManager.attachWindow(KeyboardWindow)
+                }
             }
             barStateMachine.push(QuickBarStateMachine.TransitionEvent.BarBoardWindowAttached)
         }

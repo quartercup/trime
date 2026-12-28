@@ -331,13 +331,16 @@ class InputView(
         updateEnterKeyLabel(info)
         broadcaster.onStartInput(info)
         if (!restarting && !service.isPanelBackspaceGuarded()) {
-            val reopenTab = if (info.packageName != service.packageName) {
-                ClipboardSearchState.consumeReopenTab()
+            val reopen = if (info.packageName != service.packageName) {
+                ClipboardSearchState.consumeReopenRequest()
             } else {
                 null
             }
-            if (reopenTab != null) {
-                windowManager.attachWindow(ClipboardWindow(di, reopenTab), recordHistory = false)
+            if (reopen != null) {
+                windowManager.attachWindow(
+                    ClipboardWindow(di, initialTab = reopen.first, focusBeanId = reopen.second),
+                    recordHistory = false,
+                )
             } else {
                 windowManager.attachWindow(KeyboardWindow)
             }
