@@ -7,18 +7,21 @@ package com.osfans.trime.ime.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.RippleDrawable
-import android.os.Build
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
+import com.osfans.trime.data.prefs.AppPrefs
+import kotlin.math.hypot
+import kotlin.math.max
 import com.mikepenz.iconics.IconicsDrawable
 import com.mikepenz.iconics.utils.sizeDp
 import com.osfans.trime.data.theme.Theme
@@ -267,30 +270,41 @@ class KeyView(
         )
     }
 
-    private var rippleInitialized = false
-    private var lastRippleColor = 0
+    private val rippleDurationPref = AppPrefs.defaultInstance().keyboard.keyRippleDuration
+    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rippleClipPath = Path()
+    private val rippleRect = RectF()
+    private var rippleActive = false
+    private var rippleStartMs = 0L
+    private var rippleX = 0f
+    private var rippleY = 0f
+    private var rippleMaxRadius = 0f
 
-    private fun ensureKeyRipple() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        val tc = key.getTextColor()
-        val rippleColor = Color.argb(56, Color.red(tc), Color.green(tc), Color.blue(tc))
-        if (rippleInitialized && lastRippleColor == rippleColor) return
-        lastRippleColor = rippleColor
-        rippleInitialized = true
-        val radius = key.roundCorner.takeIf { it > 0f }?.let { dp(it) } ?: dp(6f)
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(Color.WHITE)
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val dur = rippleDurationPref.getValue()
+            if (dur > 0) {
+                rippleX = event.x
+                rippleY = event.y
+                val left = paddingLeft.toFloat()
+                val top = paddingTop.toFloat()
+                val right = (width - paddingRight).toFloat()
+                val bottom = (height - paddingBottom).toFloat()
+                rippleMaxRadius = max(
+                    max(hypot(rippleX - left, rippleY - top), hypot(right - rippleX, rippleY - top)),
+                    max(hypot(rippleX - left, bottom - rippleY), hypot(right - rippleX, bottom - rippleY)),
+                )
+                rippleStartMs = SystemClock.uptimeMillis()
+                rippleActive = true
+                postInvalidateOnAnimation()
+            }
         }
-        val ripple = RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask)
-        foreground = InsetDrawable(ripple, paddingLeft, paddingTop, paddingRight, paddingBottom)
+        return super.onTouchEvent(event)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         boundsValid = false
-        ensureKeyRipple()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -315,6 +329,46 @@ class KeyView(
         if (hint.isNotEmpty()) {
             drawSymbol(canvas, hint, isTop = false)
         }
+
+        drawCustomRipple(canvas)
+    }
+
+    private fun drawCustomRipple(canvas: Canvas) {
+        if (!rippleActive) return
+        val duration = rippleDurationPref.getValue()
+        if (duration <= 0) {
+            rippleActive = false
+            return
+        }
+        val elapsed = SystemClock.uptimeMillis() - rippleStartMs
+        if (elapsed >= duration) {
+            rippleActive = false
+            return
+        }
+        val progress = elapsed.toFloat() / duration.toFloat()
+        // Ease-out expansion + smooth fade-out
+        val eased = 1f - (1f - progress) * (1f - progress)
+        val radius = rippleMaxRadius * (0.25f + 0.75f * eased)
+        val alpha = ((1f - progress) * 72f).toInt().coerceIn(0, 72)
+
+        val tc = key.getTextColor()
+        ripplePaint.color = Color.argb(alpha, Color.red(tc), Color.green(tc), Color.blue(tc))
+
+        val corner = key.roundCorner.takeIf { it > 0f }?.let { dp(it) } ?: dp(6f)
+        rippleRect.set(
+            paddingLeft.toFloat(),
+            paddingTop.toFloat(),
+            (width - paddingRight).toFloat(),
+            (height - paddingBottom).toFloat(),
+        )
+        rippleClipPath.reset()
+        rippleClipPath.addRoundRect(rippleRect, corner, corner, Path.Direction.CW)
+
+        val save = canvas.save()
+        canvas.clipPath(rippleClipPath)
+        canvas.drawCircle(rippleX, rippleY, radius, ripplePaint)
+        canvas.restoreToCount(save)
+        postInvalidateOnAnimation()
     }
 
     private fun drawBackground(canvas: Canvas, k: Key) {

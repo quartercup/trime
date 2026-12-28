@@ -6,8 +6,13 @@
 package com.osfans.trime.ime.clipboard
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.osfans.trime.R
 import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.data.theme.ThemeScope
@@ -29,21 +34,40 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
     val tabLayout = InputTabLayout(ctx)
 
     val searchButton = ToolButton(ctx, R.drawable.ic_baseline_search_24, scope)
-    val sortButton = ToolButton(ctx, R.drawable.ic_round_view_list_24, scope)
-    val batchButton = ToolButton(ctx, R.drawable.ic_baseline_select_all_24, scope)
-    val deleteAllButton = ToolButton(ctx, R.drawable.ic_baseline_delete_sweep_24, scope)
+
+    val undoButton = makeTextAction("撤销")
+    val redoButton = makeTextAction("重做")
 
     private val size = theme.style.run { candidateViewHeight + commentHeight }
     private val btnSize = (size - 2).coerceAtLeast(32)
+
+    private fun makeTextAction(label: String): TextView = TextView(ctx).apply {
+        text = label
+        textSize = 13f
+        gravity = Gravity.CENTER
+        maxLines = 1
+        isClickable = true
+        setPadding(ctx.dp(8), 0, ctx.dp(8), 0)
+    }
+
+    private fun pillRipple(): RippleDrawable {
+        val c = scope.colors.keyTextColor
+        val ripple = Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = ctx.dp(8f)
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(ColorStateList.valueOf(ripple), null, mask)
+    }
 
     private val actionRow = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         val s = ctx.dp(btnSize)
         addView(searchButton, LinearLayout.LayoutParams(s, s))
-        addView(sortButton, LinearLayout.LayoutParams(s, s))
-        addView(batchButton, LinearLayout.LayoutParams(s, s))
-        addView(deleteAllButton, LinearLayout.LayoutParams(s, s))
+        addView(undoButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, s))
+        addView(redoButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, s))
     }
 
     override val root = constraintLayout {
@@ -63,10 +87,15 @@ class ClipboardTitleUi(override val ctx: Context, private val scope: ThemeScope)
         )
     }
 
+    init {
+        refreshColors()
+    }
+
     fun refreshColors() {
         searchButton.refreshColors()
-        sortButton.refreshColors()
-        batchButton.refreshColors()
-        deleteAllButton.refreshColors()
+        listOf(undoButton, redoButton).forEach {
+            it.setTextColor(scope.colors.keyTextColor)
+            it.background = pillRipple()
+        }
     }
 }

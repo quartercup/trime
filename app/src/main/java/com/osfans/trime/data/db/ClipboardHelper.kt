@@ -102,7 +102,7 @@ object ClipboardHelper :
         clbDb =
             Room
                 .databaseBuilder(context, Database::class.java, "clipboard.db")
-                .addMigrations(Database.MIGRATION_3_4)
+                .addMigrations(Database.MIGRATION_3_4, Database.MIGRATION_4_5)
                 .build()
         clbDao = clbDb.databaseDao()
         enabledListener.onChange(enabledPref.key, enabledPref.getValue())
@@ -117,6 +117,82 @@ object ClipboardHelper :
     suspend fun haveUnpinned() = clbDao.haveUnpinned()
 
     fun allBeans() = clbDao.allBeans()
+
+    fun observeAllNewest() = clbDao.observeAllNewest()
+
+    suspend fun updateTags(id: Int, tags: String) = clbDao.updateTags(id, tags)
+
+    suspend fun getAllTags(): List<String> =
+        clbDao.getAllOrderedNewest()
+            .flatMap { it.tagList() }
+            .distinct()
+
+    fun filterAndSort(
+        all: List<DatabaseBean>,
+        query: String,
+        selectedTags: Set<String>,
+        sort: ClipSortOrder,
+        requireTagged: Boolean = false,
+    ): List<DatabaseBean> {
+        val tokens = query.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+
+        val filtered = all.filter { bean ->
+            val beanTags = bean.tagList()
+            if (requireTagged && selectedTags.isEmpty() && beanTags.isEmpty()) {
+                return@filter false
+            }
+            if (selectedTags.isNotEmpty() && !selectedTags.all { t -> beanTags.any { it.equals(t, ignoreCase = true) } }) {
+                return@filter false
+            }
+            if (tokens.isEmpty()) return@filter true
+            val textLower = (bean.text ?: "").lowercase()
+            val tagsLower = beanTags.map { it.lowercase() }
+            tokens.all { rawToken ->
+                val token = rawToken.lowercase()
+                if (token.startsWith("#") && token.length > 1) {
+                    val tagQuery = token.substring(1)
+                    tagsLower.any { it.contains(tagQuery) || isSubsequence(tagQuery, it) }
+                } else {
+                    textLower.contains(token) ||
+                        tagsLower.any { it.contains(token) } ||
+                        isSubsequence(token, textLower)
+                }
+            }
+        }
+
+        return when (sort) {
+            ClipSortOrder.NEWEST -> filtered.sortedWith(
+                compareByDescending<DatabaseBean> { it.pinned }.thenByDescending { it.time },
+            )
+            ClipSortOrder.OLDEST -> filtered.sortedWith(
+                compareByDescending<DatabaseBean> { it.pinned }.thenBy { it.time },
+            )
+            ClipSortOrder.LONGEST -> filtered.sortedWith(
+                compareByDescending<DatabaseBean> { it.pinned }
+                    .thenByDescending { it.text?.length ?: 0 }
+                    .thenByDescending { it.time },
+            )
+            ClipSortOrder.ALPHA -> filtered.sortedWith(
+                compareByDescending<DatabaseBean> { it.pinned }
+                    .thenBy { (it.text ?: "").lowercase() },
+            )
+        }
+    }
+
+    private fun isSubsequence(needle: String, haystack: String): Boolean {
+        if (needle.isEmpty()) return true
+        if (needle.length > haystack.length) return false
+        var ni = 0
+        for (i in haystack.indices) {
+            if (haystack[i] == needle[ni]) {
+                ni++
+                if (ni == needle.length) return true
+            }
+        }
+        return false
+    }
 
     fun queryBeans(query: String, sort: ClipSortOrder) = when (sort) {
         ClipSortOrder.NEWEST -> clbDao.queryNewest(query)

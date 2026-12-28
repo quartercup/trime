@@ -8,8 +8,8 @@ package com.osfans.trime.ime.clipboard
 import android.os.Build
 import android.view.ViewGroup
 import android.widget.PopupMenu
-import androidx.paging.PagingDataAdapter
 import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.osfans.trime.R
 import com.osfans.trime.data.db.DatabaseBean
@@ -21,7 +21,7 @@ import kotlin.math.min
 
 abstract class ClipboardAdapter(
     private val scope: ThemeScope,
-) : PagingDataAdapter<DatabaseBean, ClipboardAdapter.ViewHolder>(diffCallback) {
+) : ListAdapter<DatabaseBean, ClipboardAdapter.ViewHolder>(diffCallback) {
     companion object {
         private val diffCallback =
             object : DiffUtil.ItemCallback<DatabaseBean>() {
@@ -102,9 +102,12 @@ abstract class ClipboardAdapter(
         position: Int,
     ) {
         val bean = getItem(position) ?: return
+        val fullText = bean.text ?: ""
         with(holder.ui) {
             setBean(
-                text = excerptText(bean.text ?: ""),
+                text = excerptText(fullText),
+                charCount = fullText.length,
+                tags = bean.tagList(),
                 pinned = bean.pinned,
                 batchMode = batchMode,
                 selected = bean.id in selectedIds,
@@ -137,6 +140,10 @@ abstract class ClipboardAdapter(
                     onPreview(bean)
                     true
                 }
+                menu.add("编辑标签").setOnMenuItemClickListener {
+                    onEditTags(bean.id)
+                    true
+                }
                 menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
                     onEdit(bean.id)
                 }
@@ -165,11 +172,6 @@ abstract class ClipboardAdapter(
                     onEnterBatch(bean.id)
                     true
                 }
-                if (enableCollection) {
-                    menu.item(R.string.collect, R.drawable.ic_baseline_star_24, iconTint) {
-                        onCollect(bean)
-                    }
-                }
                 menu.item(R.string.word_segment, R.drawable.ic_baseline_view_comfy_24, iconTint) {
                     onSegment(bean)
                 }
@@ -197,6 +199,8 @@ abstract class ClipboardAdapter(
 
     abstract fun onPreview(bean: DatabaseBean)
 
+    abstract fun onEditTags(id: Int)
+
     open fun onPin(id: Int) {}
 
     open fun onUnpin(id: Int) {}
@@ -217,11 +221,7 @@ abstract class ClipboardAdapter(
 
     abstract fun onSegment(bean: DatabaseBean)
 
-    open fun onCollect(bean: DatabaseBean) {}
-
     abstract fun onDelete(id: Int)
-
-    abstract val enableCollection: Boolean
 
     fun dismissPopupMenu() {
         popupMenu?.dismiss()

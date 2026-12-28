@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2015 - 2024 Rime community
+// SPDX-FileCopyrightText: 2015 - 2026 Rime community
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -10,7 +10,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [DatabaseBean::class], version = 4)
+@Database(entities = [DatabaseBean::class], version = 5)
 @TypeConverters(DatabaseBean.Converters::class)
 abstract class Database : RoomDatabase() {
     abstract fun databaseDao(): DatabaseDao
@@ -42,6 +42,13 @@ abstract class Database : RoomDatabase() {
                         )
                         db.execSQL("DROP TABLE _t_data")
                     }
+                }
+            }
+
+        val MIGRATION_4_5 =
+            object : Migration(4, 5) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE ${DatabaseBean.TABLE_NAME} ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
                 }
             }
     }

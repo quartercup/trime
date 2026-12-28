@@ -11,6 +11,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
 
 enum class ClipSortOrder(val label: String) {
     NEWEST("最新优先"),
@@ -53,6 +54,15 @@ interface DatabaseDao {
         id: Int,
         timestamp: Long,
     )
+
+    @Query("UPDATE ${DatabaseBean.TABLE_NAME} SET tags=:tags WHERE id=:id")
+    suspend fun updateTags(
+        id: Int,
+        tags: String,
+    )
+
+    @Query("SELECT * FROM ${DatabaseBean.TABLE_NAME} ORDER BY pinned DESC, time DESC")
+    fun observeAllNewest(): Flow<List<DatabaseBean>>
 
     @Delete
     suspend fun delete(bean: DatabaseBean)

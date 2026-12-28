@@ -354,7 +354,7 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
             }
 
             private fun handleClipboardWindow(arg: String) {
-                val tabIndex = arg.toIntOrNull()?.coerceIn(0, 1) ?: 0
+                val tabIndex = arg.toIntOrNull()?.coerceIn(0, 1) ?: -1
                 windowManager.attachWindow(ClipboardWindow(di, tabIndex))
             }
 

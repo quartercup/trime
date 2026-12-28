@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2015 - 2024 Rime community
+// SPDX-FileCopyrightText: 2015 - 2026 Rime community
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -20,9 +20,26 @@ data class DatabaseBean(
     val type: BeanType = BeanType.TEXT,
     val time: Long = System.currentTimeMillis(),
     val pinned: Boolean = false,
+    val tags: String = "",
 ) {
+    fun tagList(): List<String> = parseTagString(tags)
+
     companion object {
         const val TABLE_NAME = "t_data"
+
+        fun parseTagString(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split(',', '，', ' ', ';', '；', '\n')
+                .map { it.trim().removePrefix("#") }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+
+        fun formatTagList(tags: Collection<String>): String =
+            tags.map { it.trim().removePrefix("#") }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString(",")
 
         fun fromClipData(clipData: ClipData): DatabaseBean? {
             val str = clipData.getItemAt(0).text?.toString() ?: return null

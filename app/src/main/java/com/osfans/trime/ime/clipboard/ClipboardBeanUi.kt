@@ -44,16 +44,37 @@ class ClipboardBeanUi(
     val textView = TextView(ctx).apply {
         minLines = 1
         maxLines = 4
-        textSize = 14f
+        textSize = 13.5f
         typeface = theme.fonts.key
-        setPadding(ctx.dp(8), ctx.dp(6), ctx.dp(4), ctx.dp(6))
         ellipsize = TextUtils.TruncateAt.END
         setTextColor(scope.colors.keyTextColor)
     }
 
+    val metaView = TextView(ctx).apply {
+        textSize = 10.5f
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setTextColor(scope.colors.offKeyTextColor)
+    }
+
+    private val textColumn = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(ctx.dp(8), ctx.dp(5), ctx.dp(4), ctx.dp(5))
+        addView(
+            textView,
+            LinearLayout.LayoutParams(matchParent, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        addView(
+            metaView,
+            LinearLayout.LayoutParams(matchParent, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = ctx.dp(2)
+            },
+        )
+    }
+
     val pinBtn = ImageView(ctx).apply {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        val p = ctx.dp(6)
+        val p = ctx.dp(5)
         setPadding(p, p, p, p)
         isClickable = true
     }
@@ -61,7 +82,7 @@ class ClipboardBeanUi(
     val previewBtn = ImageView(ctx).apply {
         setImageResource(R.drawable.ic_baseline_list_alt_24)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        val p = ctx.dp(6)
+        val p = ctx.dp(5)
         setPadding(p, p, p, p)
         isClickable = true
     }
@@ -69,7 +90,7 @@ class ClipboardBeanUi(
     private val actionGroup = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val s = ctx.dp(30)
+        val s = ctx.dp(28)
         addView(pinBtn, LinearLayout.LayoutParams(s, s))
         addView(previewBtn, LinearLayout.LayoutParams(s, s))
     }
@@ -79,25 +100,25 @@ class ClipboardBeanUi(
         gravity = Gravity.CENTER_VERTICAL
         addView(
             checkBadge,
-            LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply {
+            LinearLayout.LayoutParams(ctx.dp(22), ctx.dp(22)).apply {
                 leftMargin = ctx.dp(6)
             },
         )
         addView(
-            textView,
+            textColumn,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
         addView(
             actionGroup,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = ctx.dp(4)
+                rightMargin = ctx.dp(3)
             },
         )
     }
 
     override val root = GestureFrame(ctx).apply {
         isClickable = true
-        minimumHeight = dp(36)
+        minimumHeight = dp(38)
         add(rowLayout, lParams(matchParent, wrapContent))
         layoutParams = lParams(matchParent, wrapContent)
     }
@@ -134,12 +155,25 @@ class ClipboardBeanUi(
 
     fun setBean(
         text: String,
+        charCount: Int,
+        tags: List<String>,
         pinned: Boolean,
         batchMode: Boolean = false,
         selected: Boolean = false,
     ) {
         textView.text = text
         textView.setTextColor(scope.colors.keyTextColor)
+
+        val metaText = buildString {
+            append("${charCount}字")
+            if (tags.isNotEmpty()) {
+                append("  ")
+                append(tags.joinToString(" ") { "#$it" })
+            }
+        }
+        metaView.text = metaText
+        metaView.setTextColor(scope.colors.offKeyTextColor)
+        metaView.alpha = 0.72f
 
         if (batchMode) {
             actionGroup.visibility = View.GONE
@@ -174,6 +208,7 @@ class ClipboardBeanUi(
 
     fun refreshColors() {
         textView.setTextColor(scope.colors.keyTextColor)
+        metaView.setTextColor(scope.colors.offKeyTextColor)
         root.background = cardRipple(scope.colors.keyBackColor)
     }
 }
