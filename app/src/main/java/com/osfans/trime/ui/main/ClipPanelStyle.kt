@@ -70,6 +70,18 @@ object ClipPanelStyle {
                 setMargins(h, activity.dp(42), h, activity.dp(12))
             }
             addView(card, lp)
+            card.alpha = 0f
+            card.translationY = activity.dp(14f)
+            card.scaleX = 0.97f
+            card.scaleY = 0.97f
+            card.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(145L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f))
+                .start()
         }
     }
 

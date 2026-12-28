@@ -193,12 +193,30 @@ class KeyView(
             keyPressed = pressed
             if (pressed) {
                 key.onPressed()
+                animate().cancel()
+                animate()
+                    .scaleX(0.955f)
+                    .scaleY(0.955f)
+                    .setDuration(42L)
+                    .setInterpolator(PRESS_INTERPOLATOR)
+                    .start()
             } else {
                 key.onReleased()
+                animate().cancel()
+                animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(85L)
+                    .setInterpolator(PRESS_INTERPOLATOR)
+                    .start()
             }
             refreshDrawableState()
             invalidate()
         }
+    }
+
+    companion object {
+        private val PRESS_INTERPOLATOR = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f)
     }
 
     private fun processKeyAction(action: KeyAction, behavior: KeyBehavior) {

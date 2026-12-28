@@ -150,12 +150,7 @@ class BoardWindowManager(override val di: DI) : DIAware {
         if (currentWindow != null) {
             val oldWindow = currentWindow!!
             val oldView = currentView!!
-            prepareAnimation(
-                oldWindow.exitAnimation(window),
-                window.enterAnimation(oldWindow),
-                oldView,
-                newView,
-            )
+            oldView.animate().cancel()
             oldWindow.onDetached()
             view.removeView(oldView)
             broadcaster.onWindowDetached(oldWindow)
@@ -168,6 +163,26 @@ class BoardWindowManager(override val di: DI) : DIAware {
             window.beforeAttached()
         }
         view.apply { add(newView, lParams(matchParent, matchParent)) }
+        newView.animate().cancel()
+        if (currentWindow != null) {
+            newView.alpha = 0f
+            newView.translationY = context.resources.displayMetrics.density * 8f
+            newView.scaleX = 0.985f
+            newView.scaleY = 0.985f
+            newView.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(135L)
+                .setInterpolator(SNAPPY_DECEL)
+                .start()
+        } else {
+            newView.alpha = 1f
+            newView.translationY = 0f
+            newView.scaleX = 1f
+            newView.scaleY = 1f
+        }
         currentView = newView
         Timber.d("Attach $window")
         window.onAttached()
@@ -183,4 +198,8 @@ class BoardWindowManager(override val di: DI) : DIAware {
     val view: FrameLayout by lazy { context.frameLayout(R.id.input_window) }
 
     fun isAttached(window: BoardWindow) = currentWindow === window
+
+    companion object {
+        private val SNAPPY_DECEL = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f)
+    }
 }

@@ -204,6 +204,17 @@ class KeyboardWindow(di: DI) :
                 (it.parent as? android.view.ViewGroup)?.removeView(it)
                 add(it, lParams(matchParent, matchParent))
             }
+            it.animate().cancel()
+            it.alpha = 0.25f
+            it.scaleX = 0.985f
+            it.scaleY = 0.985f
+            it.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(105L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f))
+                .start()
         }
     }
 

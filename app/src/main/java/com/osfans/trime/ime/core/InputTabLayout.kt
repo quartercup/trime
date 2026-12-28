@@ -6,11 +6,11 @@
 package com.osfans.trime.ime.core
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Paint
+import android.graphics.RectF
 import android.view.Gravity
-import android.view.View
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.viewpager2.widget.ViewPager2
 import com.osfans.trime.ime.keyboard.GestureFrame
@@ -25,7 +25,24 @@ import splitties.views.gravityCenter
 
 class InputTabLayout(context: Context) : LinearLayout(context) {
     var showUnderline: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
     var underlineColor: Int = Color.WHITE
+        set(value) {
+            field = value
+            indicatorPaint.color = value
+            invalidate()
+        }
+
+    private val indicatorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val indicatorRect = RectF()
+    private var indicatorPos: Int = 0
+    private var indicatorOffset: Float = 0f
 
     inner class TabUi : Ui {
         override val ctx: Context = this@InputTabLayout.context
@@ -36,27 +53,11 @@ class InputTabLayout(context: Context) : LinearLayout(context) {
             setPadding(dp(4), 0, dp(4), dp(3))
         }
 
-        private val indicator = View(ctx).apply {
-            visibility = View.INVISIBLE
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = ctx.dp(1.5f)
-                setColor(underlineColor)
-            }
-        }
-
         override val root = view(::GestureFrame) {
             add(
                 label,
                 lParams {
                     gravity = gravityCenter
-                },
-            )
-            add(
-                indicator,
-                FrameLayout.LayoutParams(dp(26), dp(2.5f).toInt().coerceAtLeast(2)).apply {
-                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                    bottomMargin = dp(2)
                 },
             )
         }
@@ -69,8 +70,6 @@ class InputTabLayout(context: Context) : LinearLayout(context) {
             val color = label.currentTextColor
                 .alpha(if (active) 1f else 0.48f)
             label.setTextColor(color)
-            (indicator.background as? GradientDrawable)?.setColor(underlineColor)
-            indicator.visibility = if (active && showUnderline) View.VISIBLE else View.INVISIBLE
         }
     }
 
@@ -103,10 +102,16 @@ class InputTabLayout(context: Context) : LinearLayout(context) {
                 },
             )
             tabUi.root.setOnClickListener {
-                pager.setCurrentItem(i, false)
+                pager.setCurrentItem(i, true)
             }
         }
         val callback = object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                indicatorPos = position
+                indicatorOffset = positionOffset
+                if (showUnderline) invalidate()
+            }
+
             override fun onPageSelected(position: Int) {
                 activateTab(position)
             }
@@ -114,6 +119,8 @@ class InputTabLayout(context: Context) : LinearLayout(context) {
         onPageChangeCallback = callback
         pager.registerOnPageChangeCallback(callback)
         if (pager.currentItem in tabs.indices) {
+            indicatorPos = pager.currentItem
+            indicatorOffset = 0f
             activateTab(pager.currentItem)
         }
     }
@@ -124,6 +131,7 @@ class InputTabLayout(context: Context) : LinearLayout(context) {
             setup(tabUi, tabUi.position)
             tabUi.setActive(tabUi.position == selected)
         }
+        invalidate()
     }
 
     private fun activateTab(index: Int) {
@@ -134,6 +142,31 @@ class InputTabLayout(context: Context) : LinearLayout(context) {
         if (index in tabs.indices) {
             tabs[index].setActive(true)
             selected = index
+            indicatorPos = index
+            indicatorOffset = 0f
+            invalidate()
         }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!showUnderline || tabs.isEmpty()) return
+        val pos = indicatorPos.coerceIn(0, tabs.lastIndex)
+        val curView = tabs[pos].root
+        val curCenter = (curView.left + curView.right) * 0.5f
+        val center = if (pos + 1 in tabs.indices && indicatorOffset > 0f) {
+            val nextView = tabs[pos + 1].root
+            val nextCenter = (nextView.left + nextView.right) * 0.5f
+            curCenter + (nextCenter - curCenter) * indicatorOffset
+        } else {
+            curCenter
+        }
+        val halfW = dp(13f)
+        val barH = dp(2.5f)
+        val bottom = height - dp(2f)
+        indicatorRect.set(center - halfW, bottom - barH, center + halfW, bottom)
+        indicatorPaint.color = underlineColor
+        val r = barH * 0.5f
+        canvas.drawRoundRect(indicatorRect, r, r, indicatorPaint)
     }
 }

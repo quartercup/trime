@@ -366,7 +366,7 @@ class ClipboardWindow(
         if (initialId != null) {
             adapter.toggleSelect(initialId)
         }
-        clipboardLayout.batchBar.visibility = View.VISIBLE
+        clipboardLayout.setBarVisible(clipboardLayout.batchBar, true)
         clipboardLayout.batchPasteOptionsBar.visibility = View.GONE
         updateBatchBarState()
     }
@@ -375,8 +375,8 @@ class ClipboardWindow(
         clipboardBeansAdapter.setBatchMode(false)
         tagBeansAdapter.setBatchMode(false)
         if (::clipboardLayout.isInitialized) {
-            clipboardLayout.batchBar.visibility = View.GONE
-            clipboardLayout.batchPasteOptionsBar.visibility = View.GONE
+            clipboardLayout.setBarVisible(clipboardLayout.batchBar, false)
+            clipboardLayout.setBarVisible(clipboardLayout.batchPasteOptionsBar, false)
         }
     }
 
@@ -505,7 +505,7 @@ class ClipboardWindow(
         railLockBtn.onClick = {
             isWindowLocked = !isWindowLocked
             statePrefs.edit().putBoolean(KEY_WINDOW_LOCKED, isWindowLocked).apply()
-            setWindowLocked(isWindowLocked)
+            setWindowLocked(isWindowLocked, animate = true)
         }
         railTopBtn.onClick = {
             activeRecycler().smoothScrollToPosition(0)
@@ -577,8 +577,8 @@ class ClipboardWindow(
         batchPasteBtn.setOnClickListener {
             val ids = activeAdapter().getSelectedIds()
             if (ids.isEmpty()) return@setOnClickListener
-            batchPasteOptionsBar.visibility =
-                if (batchPasteOptionsBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            val show = batchPasteOptionsBar.visibility != View.VISIBLE
+            setBarVisible(batchPasteOptionsBar, show)
         }
 
         batchDeleteBtn.setOnClickListener {

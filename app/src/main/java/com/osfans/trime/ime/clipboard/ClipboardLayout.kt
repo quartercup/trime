@@ -224,7 +224,7 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
         refreshColors()
     }
 
-    fun setWindowLocked(locked: Boolean) {
+    fun setWindowLocked(locked: Boolean, animate: Boolean = false) {
         lockedState = locked
         val iv = railLockBtn.findViewWithTag<ImageView>("icon")
         iv?.setImageResource(
@@ -237,6 +237,50 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
         iv?.setColorFilter(
             if (locked) scope.colors.hilitedCandidateTextColor else scope.colors.keyTextColor,
         )
+        if (animate && iv != null) {
+            iv.animate().cancel()
+            iv.scaleX = 0.78f
+            iv.scaleY = 0.78f
+            iv.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(130L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                .start()
+        }
+    }
+
+    fun setBarVisible(bar: View, visible: Boolean) {
+        bar.animate().cancel()
+        if (visible) {
+            if (bar.visibility == View.VISIBLE && bar.alpha >= 0.99f) return
+            bar.visibility = View.VISIBLE
+            bar.alpha = 0f
+            bar.translationY = context.dp(10f)
+            bar.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(130L)
+                .setInterpolator(SNAPPY_DECEL)
+                .start()
+        } else {
+            if (bar.visibility != View.VISIBLE) return
+            bar.animate()
+                .alpha(0f)
+                .translationY(context.dp(8f))
+                .setDuration(90L)
+                .setInterpolator(SNAPPY_DECEL)
+                .withEndAction {
+                    bar.visibility = View.GONE
+                    bar.alpha = 1f
+                    bar.translationY = 0f
+                }
+                .start()
+        }
+    }
+
+    companion object {
+        private val SNAPPY_DECEL = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f)
     }
 
     fun refreshColors() {
