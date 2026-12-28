@@ -57,6 +57,7 @@ class EmojiPanelWindow(di: DI) :
         private const val HISTORY_FILE = "emoji_only_history"
         private const val EMOJI_COLUMNS = 8
         private const val KAO_COLUMNS = 4
+        private const val PLACEHOLDER = ""
 
         private val DEFAULT_RECENT_EMOJIS = listOf(
             "😂", "😭", "🥰", "😊", "🤣", "👍", "🙏", "❤️",
@@ -309,10 +310,10 @@ class EmojiPanelWindow(di: DI) :
             add(gridView, lParams(matchParent, matchParent))
             add(
                 floatingBsBtn,
-                FrameLayout.LayoutParams(context.dp(46), context.dp(32)).apply {
+                FrameLayout.LayoutParams(context.dp(40), context.dp(32)).apply {
                     gravity = Gravity.TOP or Gravity.END
                     topMargin = context.dp(6)
-                    rightMargin = context.dp(6)
+                    rightMargin = context.dp(4)
                 },
             )
         }
@@ -373,26 +374,61 @@ class EmojiPanelWindow(di: DI) :
         Mode.KAOMOJI -> kaoCategories
     }
 
+    private fun withTopRightPlaceholder(rawItems: List<String>, cols: Int): List<String> {
+        if (rawItems.isEmpty() || cols <= 1) return rawItems
+        val out = ArrayList<String>(rawItems.size + 1)
+        var rowSpan = 0
+        var inserted = false
+        for (item in rawItems) {
+            val span = if (mode == Mode.EMOJI) {
+                1
+            } else {
+                val cpCount = item.codePointCount(0, item.length)
+                if (mode == Mode.RECENT) {
+                    when {
+                        cpCount >= 6 -> 4
+                        cpCount >= 3 && item.any { it.code < 0x2000 } -> 2
+                        else -> 1
+                    }.coerceAtMost(cols)
+                } else {
+                    (if (cpCount >= 9) 2 else 1).coerceAtMost(cols)
+                }
+            }
+            if (!inserted && rowSpan + span >= cols) {
+                // 在第一行最右上角留出 1 格空位给悬浮退格键，避免挡住表情
+                out.add(PLACEHOLDER)
+                inserted = true
+            }
+            out.add(item)
+            if (!inserted) {
+                rowSpan += span
+            }
+        }
+        return out
+    }
+
     private fun applySelection() {
         val lm = gridView.layoutManager as? GridLayoutManager
-        lm?.spanCount = if (mode == Mode.KAOMOJI) KAO_COLUMNS else EMOJI_COLUMNS
+        val cols = if (mode == Mode.KAOMOJI) KAO_COLUMNS else EMOJI_COLUMNS
+        lm?.spanCount = cols
 
-        when (mode) {
+        val rawItems = when (mode) {
             Mode.RECENT -> {
                 history.load()
-                currentItems = history.toOrderedList().ifEmpty { DEFAULT_RECENT_EMOJIS }
+                history.toOrderedList().ifEmpty { DEFAULT_RECENT_EMOJIS }
             }
             Mode.EMOJI -> {
                 val safe = selectedEmojiTab.coerceIn(0, (emojiCategories.size - 1).coerceAtLeast(0))
                 selectedEmojiTab = safe
-                currentItems = emojiCategories.getOrNull(safe)?.items ?: emptyList()
+                emojiCategories.getOrNull(safe)?.items ?: emptyList()
             }
             Mode.KAOMOJI -> {
                 val safe = selectedKaoTab.coerceIn(0, (kaoCategories.size - 1).coerceAtLeast(0))
                 selectedKaoTab = safe
-                currentItems = kaoCategories.getOrNull(safe)?.items ?: emptyList()
+                kaoCategories.getOrNull(safe)?.items ?: emptyList()
             }
         }
+        currentItems = withTopRightPlaceholder(rawItems, cols)
 
         updateTopBarColors()
         subTabAdapter.notifyDataSetChanged()
@@ -579,6 +615,17 @@ class EmojiPanelWindow(di: DI) :
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = currentItems[position]
             val lp = holder.frame.layoutParams as ViewGroup.MarginLayoutParams
+            if (item.isEmpty()) {
+                lp.height = context.dp(40)
+                lp.setMargins(0, 0, 0, 0)
+                holder.frame.layoutParams = lp
+                holder.text.text = ""
+                holder.frame.background = null
+                holder.frame.isEnabled = false
+                holder.frame.onClick = null
+                return
+            }
+            holder.frame.isEnabled = true
             val isKaoCard = mode == Mode.KAOMOJI ||
                 (mode == Mode.RECENT && item.codePointCount(0, item.length) >= 3 && item.any { it.code < 0x2000 })
             if (!isKaoCard) {
