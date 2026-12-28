@@ -45,7 +45,6 @@ import splitties.views.dsl.core.matchParent
 /**
  * 独立 Emoji + 颜文字面板：
  * - 顶栏（复用候选栏高度）：`常用 | Emoji | 颜文字` 三同级主切换
- * - 常用 Emoji 快捷横栏（Emoji 模式下常驻顶部，实时记录最近使用）
  * - 中间自由上下滚动网格：内置 Unicode 16.0 全量 Emoji 并按本机 `Paint.hasGlyph()` 过滤零豆腐块；
  *   右上悬浮半透明 `⌫` 胶囊（可长按连删 + 原生防回弹）
  * - 底部操作与分类栏：`返回`（一键回全键盘）+ 9 大分类横向胶囊 Tab
@@ -58,7 +57,6 @@ class EmojiPanelWindow(di: DI) :
         private const val HISTORY_FILE = "emoji_only_history"
         private const val EMOJI_COLUMNS = 8
         private const val KAO_COLUMNS = 4
-        private const val RECENT_STRIP_MAX = 24
 
         private val DEFAULT_RECENT_EMOJIS = listOf(
             "😂", "😭", "🥰", "😊", "🤣", "👍", "🙏", "❤️",
@@ -111,7 +109,6 @@ class EmojiPanelWindow(di: DI) :
     private var selectedEmojiTab = 0 // 默认进「表情」
     private var selectedKaoTab = 0
     private var currentItems: List<String> = emptyList()
-    private var recentStripItems: List<String> = emptyList()
 
     private lateinit var topBar: LinearLayout
     private lateinit var topRecentText: TextView
@@ -122,9 +119,6 @@ class EmojiPanelWindow(di: DI) :
     private lateinit var topKaoIndicator: View
 
     private lateinit var rootLayout: LinearLayout
-    private lateinit var recentStripBar: LinearLayout
-    private lateinit var recentLabel: TextView
-    private lateinit var recentStripView: RecyclerView
     private lateinit var gridView: RecyclerView
     private lateinit var floatingBsBtn: GestureFrame
     private lateinit var floatingBsIcon: ImageView
@@ -133,7 +127,6 @@ class EmojiPanelWindow(di: DI) :
     private lateinit var returnText: TextView
     private lateinit var subTabBar: RecyclerView
 
-    private val recentStripAdapter = RecentStripAdapter()
     private val gridAdapter = EmojiGridAdapter()
     private val subTabAdapter = SubTabAdapter()
 
@@ -189,23 +182,6 @@ class EmojiPanelWindow(di: DI) :
             kaoList += SubCategory(kb.id, kb.name, items = kb.keys.map(LiquidKeyboard.KeyItem::text))
         }
         kaoCategories = kaoList
-    }
-
-    private fun refreshRecentStripItems() {
-        history.load()
-        val saved = history.toOrderedList()
-        recentStripItems = if (saved.size >= 12) {
-            saved.take(RECENT_STRIP_MAX)
-        } else {
-            val merged = LinkedHashSet<String>(RECENT_STRIP_MAX)
-            merged.addAll(saved)
-            merged.addAll(DEFAULT_RECENT_EMOJIS)
-            merged.take(RECENT_STRIP_MAX)
-        }
-        if (::recentStripBar.isInitialized) {
-            recentStripBar.visibility = if (mode == Mode.EMOJI) View.VISIBLE else View.GONE
-            recentStripAdapter.notifyDataSetChanged()
-        }
     }
 
     private fun roundedRipple(fillColor: Int, rippleColor: Int, radiusPx: Float): RippleDrawable {
@@ -274,27 +250,6 @@ class EmojiPanelWindow(di: DI) :
     override fun onCreateView(): View {
         buildCategories()
         val gap = context.dp(4)
-
-        recentLabel = TextView(context).apply {
-            text = "常用"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(context.dp(8), 0, context.dp(6), 0)
-        }
-        recentStripView = RecyclerView(context).apply {
-            layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
-            adapter = recentStripAdapter
-            itemAnimator = null
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-        }
-        recentStripBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(2), context.dp(2), context.dp(4), context.dp(2))
-            add(recentLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, matchParent))
-            add(recentStripView, LinearLayout.LayoutParams(0, matchParent, 1f))
-        }
 
         val gridLayoutManager = GridLayoutManager(context, EMOJI_COLUMNS).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -392,7 +347,6 @@ class EmojiPanelWindow(di: DI) :
         rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(scope.colors.keyboardBackColor)
-            add(recentStripBar, LinearLayout.LayoutParams(matchParent, context.dp(38)))
             add(gridContainer, LinearLayout.LayoutParams(matchParent, 0, 1f))
             add(bottomBar, LinearLayout.LayoutParams(matchParent, context.dp(40)))
         }
@@ -435,7 +389,6 @@ class EmojiPanelWindow(di: DI) :
             }
         }
 
-        refreshRecentStripItems()
         updateTopBarColors()
         subTabAdapter.notifyDataSetChanged()
         gridAdapter.notifyDataSetChanged()
@@ -520,8 +473,6 @@ class EmojiPanelWindow(di: DI) :
     override fun refreshColors() {
         if (!::rootLayout.isInitialized) return
         rootLayout.setBackgroundColor(scope.colors.keyboardBackColor)
-        recentStripBar.setBackgroundColor(scope.colors.offKeyBackColor)
-        recentLabel.setTextColor(scope.colors.offKeyTextColor)
         bottomBar.setBackgroundColor(scope.colors.offKeyBackColor)
         returnText.setTextColor(scope.colors.keyTextColor)
         returnBtn.background = roundedRipple(
@@ -538,51 +489,8 @@ class EmojiPanelWindow(di: DI) :
         floatingBsBtn.background = roundedRipple(bsBg, scope.colors.hilitedKeyBackColor, context.dp(16f))
         floatingBsIcon.setColorFilter(scope.colors.keyTextColor)
         updateTopBarColors()
-        recentStripAdapter.notifyDataSetChanged()
         subTabAdapter.notifyDataSetChanged()
         gridAdapter.notifyDataSetChanged()
-    }
-
-    private inner class RecentStripAdapter : RecyclerView.Adapter<RecentStripAdapter.VH>() {
-        inner class VH(
-            val frame: GestureFrame,
-            val text: AutoScaleTextView,
-        ) : RecyclerView.ViewHolder(frame)
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val tv = AutoScaleTextView(parent.context).apply {
-                isClickable = false
-                isFocusable = false
-                background = null
-                gravity = Gravity.CENTER
-                textSize = 20f
-                scaleMode = AutoScaleTextView.Mode.Proportional
-            }
-            val frame = GestureFrame(parent.context).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(context.dp(36), matchParent)
-                add(tv, lParams(matchParent, matchParent))
-            }
-            return VH(frame, tv)
-        }
-
-        override fun getItemCount(): Int = recentStripItems.size
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = recentStripItems[position]
-            holder.text.text = item
-            holder.text.setTextColor(scope.colors.keyTextColor)
-            holder.frame.background = roundedRipple(
-                Color.TRANSPARENT,
-                scope.colors.hilitedKeyBackColor,
-                context.dp(8f),
-            )
-            holder.frame.onClick = {
-                service.commitText(item)
-                history.insert(item)
-                history.save()
-                refreshRecentStripItems()
-            }
-        }
     }
 
     private inner class SubTabAdapter : RecyclerView.Adapter<SubTabAdapter.VH>() {
@@ -698,9 +606,6 @@ class EmojiPanelWindow(di: DI) :
                 if (mode != Mode.RECENT) {
                     history.insert(item)
                     history.save()
-                    if (mode == Mode.EMOJI) {
-                        refreshRecentStripItems()
-                    }
                 }
             }
         }
