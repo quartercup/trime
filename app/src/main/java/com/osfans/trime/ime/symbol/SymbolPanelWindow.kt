@@ -253,7 +253,7 @@ class SymbolPanelWindow(di: DI) :
         listOf(returnBtn, lockBtn, upBtn, downBtn, bsBtn).forEachIndexed { idx, btn ->
             bar.add(
                 btn,
-                LinearLayout.LayoutParams(0, matchParent, 1f).apply {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     if (idx > 0) leftMargin = gap
                 },
             )
