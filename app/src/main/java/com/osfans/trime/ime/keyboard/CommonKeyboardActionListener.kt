@@ -233,11 +233,57 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
                 }
             }
 
+            private fun countUnclosedOpenBefore(before: CharSequence?, openChar: Char, closeChar: Char): Int {
+                if (before.isNullOrEmpty()) return 0
+                val line = before.toString().substringAfterLast('\n')
+                var depth = 0
+                for (ch in line) {
+                    when (ch) {
+                        openChar -> depth++
+                        closeChar -> if (depth > 0) depth--
+                    }
+                }
+                return depth
+            }
+
+            private fun countUnmatchedCloseAfter(after: CharSequence?, openChar: Char, closeChar: Char): Int {
+                if (after.isNullOrEmpty()) return 0
+                val line = after.toString().substringBefore('\n')
+                var openDepth = 0
+                var unmatchedClose = 0
+                for (ch in line) {
+                    when (ch) {
+                        openChar -> openDepth++
+                        closeChar -> if (openDepth > 0) openDepth-- else unmatchedClose++
+                    }
+                }
+                return unmatchedClose
+            }
+
             private fun insertSmartPair(open: String, close: String) {
                 val ic = service.currentInputConnection ?: return
+                // 1. 选中文本直接包裹：选中「文字」->「(文字)」/「（文字）」/「“文字”」
+                val selected = ic.getSelectedText(0)
+                if (!selected.isNullOrEmpty()) {
+                    ic.commitText(open + selected + close, 1)
+                    return
+                }
+                // 2. 光标前有未闭合左括号/左引号且光标后没有对应右括号/右引号 -> 自动补全右半边
+                if (open.length == 1 && close.length == 1 && open != close) {
+                    val unclosedBefore = countUnclosedOpenBefore(ic.getTextBeforeCursor(64, 0), open[0], close[0])
+                    if (unclosedBefore > 0) {
+                        val unmatchedCloseAfter = countUnmatchedCloseAfter(ic.getTextAfterCursor(64, 0), open[0], close[0])
+                        if (unclosedBefore > unmatchedCloseAfter) {
+                            ic.commitText(close, 1)
+                            return
+                        }
+                    }
+                }
+                // 3. 光标后紧跟非符号非空格字符 -> 只打左半边
                 if (isWordCharAfterCursor()) {
                     ic.commitText(open, 1)
                 } else {
+                    // 4. 其余情况 -> 打成对符号并把光标移入中间
                     ic.beginBatchEdit()
                     ic.commitText(open + close, 1)
                     ic.endBatchEdit()
@@ -470,6 +516,21 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
                 ) {
                     service.markPanelBackspace()
                 }
+                if (keyEventCode == KeyEvent.KEYCODE_DEL &&
+                    !rime.run { statusCached.isComposing }
+                ) {
+                    val ic = service.currentInputConnection
+                    if (ic != null && ic.getSelectedText(0).isNullOrEmpty()) {
+                        val before1 = ic.getTextBeforeCursor(1, 0)
+                        val after1 = ic.getTextAfterCursor(1, 0)
+                        if (!before1.isNullOrEmpty() && !after1.isNullOrEmpty() &&
+                            (before1.toString() + after1.toString()) in EMPTY_DELETE_PAIRS
+                        ) {
+                            ic.deleteSurroundingText(1, 1)
+                            return
+                        }
+                    }
+                }
                 // An uppercase letter key (e.g. from `{x: A}`) is passed to
                 // rime as the uppercase keysym with Shift, matching what a
                 // physical keyboard reports via the unicode char, so that
@@ -555,5 +616,7 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
         private val TEXT_INPUT_PATTERN = """^((?:\{Escape\})?[^{}]+|\{[^{}]+\}).*$""".toRegex()
 
         private val PLACEHOLDER_PATTERN = Regex(".*(%([1-4]\\$)?s).*")
+
+        private val EMPTY_DELETE_PAIRS = setOf("()", "（）", "“”", "\"\"", "[]", "【】", "《》", "{}")
     }
 }
