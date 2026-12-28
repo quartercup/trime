@@ -1,33 +1,32 @@
 /*
- * SPDX-FileCopyrightText: 2015 - 2025 Rime community
+ * SPDX-FileCopyrightText: 2015 - 2026 Rime community
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 package com.osfans.trime.ime.clipboard
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.osfans.trime.R
 import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.data.theme.ThemeScope
 import com.osfans.trime.ime.keyboard.GestureFrame
 import splitties.dimensions.dp
-import splitties.resources.drawable
-import splitties.views.dsl.constraintlayout.bottomOfParent
-import splitties.views.dsl.constraintlayout.centerVertically
-import splitties.views.dsl.constraintlayout.constraintLayout
-import splitties.views.dsl.constraintlayout.endOfParent
-import splitties.views.dsl.constraintlayout.lParams
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
-import splitties.views.dsl.core.imageView
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
-import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.wrapContent
-import splitties.views.imageDrawable
-import splitties.views.setPaddingDp
 
 class ClipboardBeanUi(
     override val ctx: Context,
@@ -35,76 +34,146 @@ class ClipboardBeanUi(
 ) : Ui {
     private val theme: Theme get() = scope.theme
 
-    val textView =
-        textView {
-            minLines = 1
-            maxLines = 4
-            textSize = 14f
-            typeface = theme.fonts.key
-            setPaddingDp(8, 4, 8, 4)
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(scope.colors.keyTextColor)
-        }
+    val checkBadge = TextView(ctx).apply {
+        text = "✓"
+        textSize = 13f
+        gravity = Gravity.CENTER
+        visibility = View.GONE
+    }
 
-    val pin =
-        imageView {
-            imageDrawable =
-                drawable(R.drawable.ic_baseline_push_pin_24)!!.apply {
-                    setTint(scope.colors.keySymbolColor)
-                    setAlpha(0.3f)
-                }
-        }
+    val textView = TextView(ctx).apply {
+        minLines = 1
+        maxLines = 4
+        textSize = 14f
+        typeface = theme.fonts.key
+        setPadding(ctx.dp(8), ctx.dp(6), ctx.dp(4), ctx.dp(6))
+        ellipsize = TextUtils.TruncateAt.END
+        setTextColor(scope.colors.keyTextColor)
+    }
 
-    val layout =
-        constraintLayout {
-            add(
-                textView,
-                lParams(matchParent, wrapContent) {
-                    centerVertically()
-                },
-            )
-            add(
-                pin,
-                lParams(dp(12), dp(12)) {
-                    bottomOfParent(dp(2))
-                    endOfParent(dp(2))
-                },
-            )
-        }
+    val pinBtn = ImageView(ctx).apply {
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        val p = ctx.dp(6)
+        setPadding(p, p, p, p)
+        isClickable = true
+    }
 
-    override val root =
-        GestureFrame(ctx).apply {
-            isClickable = true
-            minimumHeight = dp(30)
-            background =
-                scope.decorDrawable(
-                    "key_back_color",
-                    "key_border_color",
-                    dp(theme.style.keyBorder),
-                    dp(theme.style.roundCorner),
-                )
-            add(layout, lParams(matchParent, matchParent))
-            layoutParams = lParams(matchParent, wrapContent)
+    val previewBtn = ImageView(ctx).apply {
+        setImageResource(R.drawable.ic_baseline_list_alt_24)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        val p = ctx.dp(6)
+        setPadding(p, p, p, p)
+        isClickable = true
+    }
+
+    private val actionGroup = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val s = ctx.dp(30)
+        addView(pinBtn, LinearLayout.LayoutParams(s, s))
+        addView(previewBtn, LinearLayout.LayoutParams(s, s))
+    }
+
+    private val rowLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(
+            checkBadge,
+            LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply {
+                leftMargin = ctx.dp(6)
+            },
+        )
+        addView(
+            textView,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        addView(
+            actionGroup,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = ctx.dp(4)
+            },
+        )
+    }
+
+    override val root = GestureFrame(ctx).apply {
+        isClickable = true
+        minimumHeight = dp(36)
+        add(rowLayout, lParams(matchParent, wrapContent))
+        layoutParams = lParams(matchParent, wrapContent)
+    }
+
+    private fun cardRipple(fill: Int, borderColor: Int? = null): RippleDrawable {
+        val c = scope.colors.keyTextColor
+        val ripple = Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
+        val radius = ctx.dp(theme.style.roundCorner.takeIf { it > 0f } ?: 6f)
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(fill)
+            if (borderColor != null) {
+                setStroke(ctx.dp(1.5f).toInt().coerceAtLeast(1), borderColor)
+            }
         }
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(ColorStateList.valueOf(ripple), bg, mask)
+    }
+
+    private fun iconRipple(): RippleDrawable {
+        val c = scope.colors.keyTextColor
+        val ripple = Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(ColorStateList.valueOf(ripple), null, mask)
+    }
 
     fun setBean(
         text: String,
         pinned: Boolean,
+        batchMode: Boolean = false,
+        selected: Boolean = false,
     ) {
         textView.text = text
-        pin.visibility = if (pinned) View.VISIBLE else View.GONE
+        textView.setTextColor(scope.colors.keyTextColor)
+
+        if (batchMode) {
+            actionGroup.visibility = View.GONE
+            checkBadge.visibility = View.VISIBLE
+            checkBadge.text = if (selected) "✓" else "○"
+            checkBadge.setTextColor(
+                if (selected) scope.colors.hilitedCandidateTextColor else scope.colors.offKeyTextColor,
+            )
+            root.background = cardRipple(
+                if (selected) scope.colors.hilitedKeyBackColor else scope.colors.keyBackColor,
+                if (selected) scope.colors.labelColor else null,
+            )
+        } else {
+            actionGroup.visibility = View.VISIBLE
+            checkBadge.visibility = View.GONE
+            root.background = cardRipple(scope.colors.keyBackColor)
+
+            pinBtn.setImageResource(
+                if (pinned) R.drawable.ic_baseline_push_pin_24 else R.drawable.ic_outline_push_pin_24,
+            )
+            pinBtn.setColorFilter(
+                if (pinned) scope.colors.labelColor else scope.colors.offKeyTextColor,
+            )
+            pinBtn.alpha = if (pinned) 1f else 0.45f
+            pinBtn.background = iconRipple()
+
+            previewBtn.setColorFilter(scope.colors.offKeyTextColor)
+            previewBtn.alpha = 0.65f
+            previewBtn.background = iconRipple()
+        }
     }
 
-    /** Restyles the row after a scheme switch. */
     fun refreshColors() {
         textView.setTextColor(scope.colors.keyTextColor)
-        pin.drawable?.setTint(scope.colors.keySymbolColor)
-        root.background =
-            scope.decorDrawable(
-                "key_back_color",
-                "key_border_color",
-                ctx.dp(theme.style.keyBorder),
-                ctx.dp(theme.style.roundCorner),
-            )
+        root.background = cardRipple(scope.colors.keyBackColor)
     }
 }

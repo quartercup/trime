@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2015 - 2025 Rime community
+ * SPDX-FileCopyrightText: 2015 - 2026 Rime community
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -44,16 +44,14 @@ abstract class ClipboardAdapter(
             val length = str.length
             var lineBreak = -1
             for (i in 1..lines) {
-                val start = lineBreak + 1 // skip previous '\n'
+                val start = lineBreak + 1
                 val excerptEnd = min(start + chars, length)
                 lineBreak = str.indexOf('\n', start)
                 if (lineBreak < 0) {
-                    // no line breaks remaining, substring to end of text
                     append(str.substring(start, excerptEnd))
                     break
                 } else {
                     val end = min(excerptEnd, lineBreak)
-                    // append one line exactly
                     appendLine(str.substring(start, end))
                 }
             }
@@ -61,6 +59,34 @@ abstract class ClipboardAdapter(
     }
 
     private var popupMenu: PopupMenu? = null
+
+    var batchMode: Boolean = false
+        private set
+
+    private val selectedIds = LinkedHashSet<Int>()
+
+    fun getSelectedIds(): List<Int> = selectedIds.toList()
+
+    fun selectedCount(): Int = selectedIds.size
+
+    fun setBatchMode(enabled: Boolean) {
+        batchMode = enabled
+        if (!enabled) selectedIds.clear()
+        notifyDataSetChanged()
+    }
+
+    fun toggleSelect(id: Int) {
+        if (!selectedIds.add(id)) {
+            selectedIds.remove(id)
+        }
+        notifyDataSetChanged()
+    }
+
+    fun setSelectedIds(ids: Collection<Int>) {
+        selectedIds.clear()
+        selectedIds.addAll(ids)
+        notifyDataSetChanged()
+    }
 
     class ViewHolder(
         val ui: ClipboardBeanUi,
@@ -77,38 +103,78 @@ abstract class ClipboardAdapter(
     ) {
         val bean = getItem(position) ?: return
         with(holder.ui) {
-            refreshColors()
-            setBean(excerptText(bean.text ?: ""), bean.pinned)
+            setBean(
+                text = excerptText(bean.text ?: ""),
+                pinned = bean.pinned,
+                batchMode = batchMode,
+                selected = bean.id in selectedIds,
+            )
+            pinBtn.setOnClickListener {
+                if (bean.pinned) onUnpin(bean.id) else onPin(bean.id)
+            }
+            previewBtn.setOnClickListener {
+                onPreview(bean)
+            }
             root.setOnClickListener {
-                onPaste(bean)
+                if (batchMode) {
+                    toggleSelect(bean.id)
+                    onSelectionChanged()
+                } else {
+                    onPaste(bean)
+                }
             }
             root.setOnLongClickListener {
+                if (batchMode) {
+                    toggleSelect(bean.id)
+                    onSelectionChanged()
+                    return@setOnLongClickListener true
+                }
                 val popup = PopupMenu(ctx, it)
                 val menu = popup.menu
                 val iconTint = ctx.styledColor(android.R.attr.colorControlNormal)
+
+                menu.add("预览全文").setOnMenuItemClickListener {
+                    onPreview(bean)
+                    true
+                }
                 menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
                     onEdit(bean.id)
                 }
-                menu.item(R.string.share, R.drawable.ic_baseline_share_24, iconTint) {
-                    onShare(bean)
+                if (bean.pinned) {
+                    menu.item(R.string.simple_key_unpin, R.drawable.ic_outline_push_pin_24, iconTint) {
+                        onUnpin(bean.id)
+                    }
+                } else {
+                    menu.item(R.string.simple_key_pin, R.drawable.ic_baseline_push_pin_24, iconTint) {
+                        onPin(bean.id)
+                    }
                 }
-                menu.item(R.string.word_segment, R.drawable.ic_baseline_view_comfy_24, iconTint) {
-                    onSegment(bean)
+                menu.add("上移一位").setOnMenuItemClickListener {
+                    onMoveUp(bean.id)
+                    true
                 }
-
+                menu.add("下移一位").setOnMenuItemClickListener {
+                    onMoveDown(bean.id)
+                    true
+                }
+                menu.add("移到最前").setOnMenuItemClickListener {
+                    onMoveToTop(bean.id)
+                    true
+                }
+                menu.add("批量选择").setOnMenuItemClickListener {
+                    onEnterBatch(bean.id)
+                    true
+                }
                 if (enableCollection) {
                     menu.item(R.string.collect, R.drawable.ic_baseline_star_24, iconTint) {
                         onCollect(bean)
                     }
-                    if (bean.pinned) {
-                        menu.item(R.string.simple_key_unpin, R.drawable.ic_outline_push_pin_24, iconTint) {
-                            onUnpin(bean.id)
-                        }
-                    } else {
-                        menu.item(R.string.simple_key_pin, R.drawable.ic_baseline_push_pin_24, iconTint) {
-                            onPin(bean.id)
-                        }
-                    }
+                }
+                menu.item(R.string.word_segment, R.drawable.ic_baseline_view_comfy_24, iconTint) {
+                    onSegment(bean)
+                }
+                menu.item(R.string.share, R.drawable.ic_baseline_share_24, iconTint) {
+                    onShare(bean)
                 }
                 menu.item(R.string.delete, R.drawable.ic_baseline_delete_24, iconTint) {
                     onDelete(bean.id)
@@ -129,9 +195,21 @@ abstract class ClipboardAdapter(
 
     abstract fun onPaste(bean: DatabaseBean)
 
+    abstract fun onPreview(bean: DatabaseBean)
+
     open fun onPin(id: Int) {}
 
     open fun onUnpin(id: Int) {}
+
+    open fun onMoveUp(id: Int) {}
+
+    open fun onMoveDown(id: Int) {}
+
+    open fun onMoveToTop(id: Int) {}
+
+    open fun onEnterBatch(id: Int) {}
+
+    open fun onSelectionChanged() {}
 
     abstract fun onEdit(id: Int)
 
@@ -150,7 +228,6 @@ abstract class ClipboardAdapter(
         popupMenu = null
     }
 
-    /** Re-colors the visible rows after a scheme switch; rows re-apply colors on bind. */
     fun refreshColors() {
         notifyDataSetChanged()
     }

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2015 - 2025 Rime community
+ * SPDX-FileCopyrightText: 2015 - 2026 Rime community
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -11,6 +11,16 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+
+enum class ClipSortOrder(val label: String) {
+    NEWEST("最新优先"),
+    OLDEST("最早优先"),
+    LONGEST("字数多→少"),
+    ALPHA("名称 A→Z"),
+    ;
+
+    fun next(): ClipSortOrder = entries[(ordinal + 1) % entries.size]
+}
 
 @Dao
 interface DatabaseDao {
@@ -32,6 +42,12 @@ interface DatabaseDao {
         pinned: Boolean,
     )
 
+    @Query("UPDATE ${DatabaseBean.TABLE_NAME} SET pinned=:pinned WHERE id IN (:ids)")
+    suspend fun updatePinnedByIds(
+        ids: List<Int>,
+        pinned: Boolean,
+    )
+
     @Query("UPDATE ${DatabaseBean.TABLE_NAME} SET time=:timestamp WHERE id=:id")
     suspend fun updateTime(
         id: Int,
@@ -47,6 +63,9 @@ interface DatabaseDao {
     @Query("DELETE FROM ${DatabaseBean.TABLE_NAME} WHERE id=:id")
     suspend fun delete(id: Int)
 
+    @Query("DELETE FROM ${DatabaseBean.TABLE_NAME} WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Int>)
+
     @Delete
     suspend fun delete(beans: List<DatabaseBean>)
 
@@ -61,6 +80,47 @@ interface DatabaseDao {
 
     @Query("SELECT * FROM ${DatabaseBean.TABLE_NAME} ORDER BY pinned DESC, time DESC")
     fun allBeans(): PagingSource<Int, DatabaseBean>
+
+    @Query(
+        "SELECT * FROM ${DatabaseBean.TABLE_NAME} " +
+            "WHERE (:query = '' OR text LIKE '%' || :query || '%') " +
+            "ORDER BY pinned DESC, time DESC",
+    )
+    fun queryNewest(query: String): PagingSource<Int, DatabaseBean>
+
+    @Query(
+        "SELECT * FROM ${DatabaseBean.TABLE_NAME} " +
+            "WHERE (:query = '' OR text LIKE '%' || :query || '%') " +
+            "ORDER BY pinned DESC, time ASC",
+    )
+    fun queryOldest(query: String): PagingSource<Int, DatabaseBean>
+
+    @Query(
+        "SELECT * FROM ${DatabaseBean.TABLE_NAME} " +
+            "WHERE (:query = '' OR text LIKE '%' || :query || '%') " +
+            "ORDER BY pinned DESC, LENGTH(text) DESC, time DESC",
+    )
+    fun queryLongest(query: String): PagingSource<Int, DatabaseBean>
+
+    @Query(
+        "SELECT * FROM ${DatabaseBean.TABLE_NAME} " +
+            "WHERE (:query = '' OR text LIKE '%' || :query || '%') " +
+            "ORDER BY pinned DESC, text ASC",
+    )
+    fun queryAlpha(query: String): PagingSource<Int, DatabaseBean>
+
+    @Query("SELECT * FROM ${DatabaseBean.TABLE_NAME} ORDER BY pinned DESC, time DESC")
+    suspend fun getAllOrderedNewest(): List<DatabaseBean>
+
+    @Query(
+        "SELECT id FROM ${DatabaseBean.TABLE_NAME} " +
+            "WHERE (:query = '' OR text LIKE '%' || :query || '%') " +
+            "ORDER BY pinned DESC, time DESC",
+    )
+    suspend fun getFilteredIds(query: String): List<Int>
+
+    @Query("SELECT * FROM ${DatabaseBean.TABLE_NAME} WHERE id IN (:ids) ORDER BY pinned DESC, time DESC")
+    suspend fun getByIds(ids: List<Int>): List<DatabaseBean>
 
     @Query("SELECT * FROM ${DatabaseBean.TABLE_NAME} WHERE id=:id LIMIT 1")
     suspend fun get(id: Int): DatabaseBean?

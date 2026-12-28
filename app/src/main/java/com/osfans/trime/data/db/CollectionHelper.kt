@@ -41,9 +41,60 @@ object CollectionHelper : CoroutineScope by CoroutineScope(SupervisorJob() + Dis
 
     fun allBeans() = cltDao.allBeans()
 
+    fun queryBeans(query: String, sort: ClipSortOrder) = when (sort) {
+        ClipSortOrder.NEWEST -> cltDao.queryNewest(query)
+        ClipSortOrder.OLDEST -> cltDao.queryOldest(query)
+        ClipSortOrder.LONGEST -> cltDao.queryLongest(query)
+        ClipSortOrder.ALPHA -> cltDao.queryAlpha(query)
+    }
+
+    suspend fun getFilteredIds(query: String): List<Int> = cltDao.getFilteredIds(query)
+
+    suspend fun getByIds(ids: List<Int>): List<DatabaseBean> =
+        if (ids.isEmpty()) emptyList() else cltDao.getByIds(ids)
+
     suspend fun pin(id: Int) = cltDao.updatePinned(id, true)
 
     suspend fun unpin(id: Int) = cltDao.updatePinned(id, false)
+
+    suspend fun pinAll(ids: List<Int>) {
+        if (ids.isNotEmpty()) cltDao.updatePinnedByIds(ids, true)
+    }
+
+    suspend fun unpinAll(ids: List<Int>) {
+        if (ids.isNotEmpty()) cltDao.updatePinnedByIds(ids, false)
+    }
+
+    suspend fun deleteByIds(ids: List<Int>) {
+        if (ids.isNotEmpty()) cltDao.deleteByIds(ids)
+    }
+
+    suspend fun moveToTop(id: Int) {
+        val all = cltDao.getAllOrderedNewest()
+        val maxTime = all.maxOfOrNull { it.time } ?: System.currentTimeMillis()
+        cltDao.updateTime(id, maxOf(System.currentTimeMillis(), maxTime + 1))
+    }
+
+    suspend fun moveByDelta(id: Int, delta: Int) {
+        val all = cltDao.getAllOrderedNewest()
+        val idx = all.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val targetIdx = idx + delta
+        if (targetIdx !in all.indices) return
+        val cur = all[idx]
+        val other = all[targetIdx]
+        if (cur.pinned != other.pinned) return
+        cltDb.withTransaction {
+            val tCur = cur.time
+            val tOther = other.time
+            if (tCur == tOther) {
+                cltDao.updateTime(cur.id, if (delta < 0) tOther + 1 else tOther - 1)
+            } else {
+                cltDao.updateTime(cur.id, tOther)
+                cltDao.updateTime(other.id, tCur)
+            }
+        }
+    }
 
     suspend fun delete(id: Int) = cltDao.delete(id)
 

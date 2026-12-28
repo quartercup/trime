@@ -118,9 +118,63 @@ object ClipboardHelper :
 
     fun allBeans() = clbDao.allBeans()
 
+    fun queryBeans(query: String, sort: ClipSortOrder) = when (sort) {
+        ClipSortOrder.NEWEST -> clbDao.queryNewest(query)
+        ClipSortOrder.OLDEST -> clbDao.queryOldest(query)
+        ClipSortOrder.LONGEST -> clbDao.queryLongest(query)
+        ClipSortOrder.ALPHA -> clbDao.queryAlpha(query)
+    }
+
+    suspend fun getFilteredIds(query: String): List<Int> = clbDao.getFilteredIds(query)
+
+    suspend fun getByIds(ids: List<Int>): List<DatabaseBean> =
+        if (ids.isEmpty()) emptyList() else clbDao.getByIds(ids)
+
     suspend fun pin(id: Int) = clbDao.updatePinned(id, true)
 
     suspend fun unpin(id: Int) = clbDao.updatePinned(id, false)
+
+    suspend fun pinAll(ids: List<Int>) {
+        if (ids.isNotEmpty()) clbDao.updatePinnedByIds(ids, true)
+    }
+
+    suspend fun unpinAll(ids: List<Int>) {
+        if (ids.isNotEmpty()) clbDao.updatePinnedByIds(ids, false)
+    }
+
+    suspend fun deleteByIds(ids: List<Int>) {
+        if (ids.isNotEmpty()) {
+            clbDao.deleteByIds(ids)
+            updateItemCount()
+        }
+    }
+
+    suspend fun moveToTop(id: Int) {
+        val all = clbDao.getAllOrderedNewest()
+        val maxTime = all.maxOfOrNull { it.time } ?: System.currentTimeMillis()
+        clbDao.updateTime(id, maxOf(System.currentTimeMillis(), maxTime + 1))
+    }
+
+    suspend fun moveByDelta(id: Int, delta: Int) {
+        val all = clbDao.getAllOrderedNewest()
+        val idx = all.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val targetIdx = idx + delta
+        if (targetIdx !in all.indices) return
+        val cur = all[idx]
+        val other = all[targetIdx]
+        if (cur.pinned != other.pinned) return
+        clbDb.withTransaction {
+            val tCur = cur.time
+            val tOther = other.time
+            if (tCur == tOther) {
+                clbDao.updateTime(cur.id, if (delta < 0) tOther + 1 else tOther - 1)
+            } else {
+                clbDao.updateTime(cur.id, tOther)
+                clbDao.updateTime(other.id, tCur)
+            }
+        }
+    }
 
     suspend fun updateText(
         id: Int,
@@ -203,14 +257,6 @@ object ClipboardHelper :
     }
 
     private suspend fun removeOutdated() {
-        val limit = limitPref.getValue()
-        val unpinned = clbDao.getAllUnpinned()
-        if (unpinned.size > limit) {
-            val outdated =
-                unpinned
-                    .sortedBy { it.id }
-                    .getOrNull(unpinned.size - limit)
-            clbDao.deletedUnpinnedEarlierThan(outdated?.time ?: System.currentTimeMillis())
-        }
+        // 定制版：剪贴板存储条数无上限，不自动淘汰历史记录
     }
 }

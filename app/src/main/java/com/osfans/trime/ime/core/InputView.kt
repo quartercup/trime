@@ -38,6 +38,8 @@ import com.osfans.trime.ime.popup.PopupDelegate
 import com.osfans.trime.ime.symbol.EmojiPanelWindow
 import com.osfans.trime.ime.symbol.LiquidWindow
 import com.osfans.trime.ime.symbol.SymbolPanelWindow
+import com.osfans.trime.ime.clipboard.ClipboardWindow
+import com.osfans.trime.ui.main.ClipboardSearchState
 import com.osfans.trime.ime.window.BoardWindowManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -329,7 +331,16 @@ class InputView(
         updateEnterKeyLabel(info)
         broadcaster.onStartInput(info)
         if (!restarting && !service.isPanelBackspaceGuarded()) {
-            windowManager.attachWindow(KeyboardWindow)
+            val reopenTab = if (info.packageName != service.packageName) {
+                ClipboardSearchState.consumeReopenTab()
+            } else {
+                null
+            }
+            if (reopenTab != null) {
+                windowManager.attachWindow(ClipboardWindow(di, reopenTab), recordHistory = false)
+            } else {
+                windowManager.attachWindow(KeyboardWindow)
+            }
         }
     }
 
