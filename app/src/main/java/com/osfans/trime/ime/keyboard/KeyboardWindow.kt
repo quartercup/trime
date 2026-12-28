@@ -80,6 +80,8 @@ class KeyboardWindow(di: DI) :
 
     private val presetKeyboardIds = theme.presetKeyboards.keys.toList()
     private var currentKeyboardId = ""
+
+    fun isSymbolKeyboard(): Boolean = currentKeyboardId.startsWith("sym_")
     private var lastKeyboardId = ""
     private var lastLockKeyboardId = ""
     private var tempAsciiMode: Boolean? = null
@@ -185,7 +187,7 @@ class KeyboardWindow(di: DI) :
 
             if (currentMode != targetMode) {
                 service.postRimeJob {
-                    commitComposition()
+                    clearComposition()
                     setRuntimeOption("ascii_mode", targetMode)
                 }
             }

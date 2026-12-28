@@ -68,7 +68,7 @@ android {
             resValue("string", "trime_app_name", "@string/app_name_release")
         }
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".custom"
 
             resValue("string", "trime_app_name", "@string/app_name_debug")
         }

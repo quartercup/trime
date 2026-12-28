@@ -92,6 +92,7 @@ abstract class BaseUnrolledCandidateWindow(di: DI) :
     abstract val layoutManager: RecyclerView.LayoutManager
 
     private var offsetJob: Job? = null
+    private var wasComposing = false
 
     private val candidatesPager by lazy {
         Pager(
@@ -113,13 +114,16 @@ abstract class BaseUnrolledCandidateWindow(di: DI) :
 
     override fun onAttached() {
         lifecycleCoroutineScope = candidateLayout.findViewTreeLifecycleOwner()!!.lifecycleScope
+        wasComposing = rime.run { statusCached }.isComposing && !rime.run { compositionCached }.preedit.isNullOrEmpty()
         bar.unrollButtonStateMachine.push(UnrollButtonStateMachine.TransitionEvent.UnrolledCandidatesAttached)
         offsetJob =
             lifecycleCoroutineScope.launch {
                 compactCandidate.unrolledCandidateOffset.collect {
-                    if (it <= 0) {
+                    val isComposing = rime.run { statusCached }.isComposing && !rime.run { compositionCached }.preedit.isNullOrEmpty()
+                    if (it <= 0 || (wasComposing && !isComposing)) {
                         windowManager.attachWindow(KeyboardWindow)
                     } else {
+                        if (isComposing) wasComposing = true
                         candidateLayout.resetPosition()
                         adapter.refreshWith(
                             offset = it,

@@ -94,6 +94,15 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
 
     private var composingText: String = ""
 
+    private var lastPanelBackspaceMs: Long = 0L
+
+    fun markPanelBackspace() {
+        lastPanelBackspaceMs = SystemClock.elapsedRealtime()
+    }
+
+    fun isPanelBackspaceGuarded(): Boolean =
+        lastPanelBackspaceMs != 0L && (SystemClock.elapsedRealtime() - lastPanelBackspaceMs) <= 1200L
+
     private var cursorUpdateIndex = 0
 
     private val recreateInputViewPrefs: Array<PreferenceDelegate<*>> = arrayOf(

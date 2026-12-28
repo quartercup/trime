@@ -26,7 +26,9 @@ import com.osfans.trime.ime.clipboard.ClipboardWindow
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.ime.dialog.EnabledSchemaPickerDialog
 import com.osfans.trime.ime.switches.SwitchOptionWindow
+import com.osfans.trime.ime.symbol.EmojiPanelWindow
 import com.osfans.trime.ime.symbol.LiquidWindow
+import com.osfans.trime.ime.symbol.SymbolPanelWindow
 import com.osfans.trime.ime.window.BoardWindowManager
 import com.osfans.trime.ui.main.settings.ColorPickerDialog
 import com.osfans.trime.ui.main.settings.SoundEffectPickerDialog
@@ -55,6 +57,8 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
     private val windowManager: BoardWindowManager by instance()
     private val keyboardWindow: KeyboardWindow by instance()
     private val liquidWindow: LiquidWindow by instance()
+    private val symbolPanelWindow: SymbolPanelWindow by instance()
+    private val emojiPanelWindow: EmojiPanelWindow by instance()
 
     private val prefs = AppPrefs.defaultInstance()
 
@@ -194,7 +198,77 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
                     "select_candidate" -> handleSelectCandidate(arg)
                     "switch_hide_key_symbol" -> switchHideKeySymbol()
                     "switch_hide_key_hint" -> switchHideKeyHint()
+                    "smart_paren" -> handleSmartParen()
+                    "smart_quote" -> handleSmartQuote(arg)
+                    "smart_pair" -> handleSmartPairOption(arg)
                     else -> handleIntentAction(action.command, arg)
+                }
+            }
+
+            private fun isWordCharAfterCursor(): Boolean {
+                val ic = service.currentInputConnection ?: return false
+                val after = ic.getTextAfterCursor(1, 0)
+                if (after.isNullOrEmpty()) return false
+                val cp = Character.codePointAt(after, 0)
+                if (Character.isWhitespace(cp)) return false
+                return when (Character.getType(cp).toByte()) {
+                    Character.CONNECTOR_PUNCTUATION,
+                    Character.DASH_PUNCTUATION,
+                    Character.START_PUNCTUATION,
+                    Character.END_PUNCTUATION,
+                    Character.INITIAL_QUOTE_PUNCTUATION,
+                    Character.FINAL_QUOTE_PUNCTUATION,
+                    Character.OTHER_PUNCTUATION,
+                    Character.MATH_SYMBOL,
+                    Character.CURRENCY_SYMBOL,
+                    Character.MODIFIER_SYMBOL,
+                    Character.OTHER_SYMBOL,
+                    Character.SPACE_SEPARATOR,
+                    Character.LINE_SEPARATOR,
+                    Character.PARAGRAPH_SEPARATOR,
+                    Character.CONTROL,
+                    Character.FORMAT,
+                    -> false
+                    else -> true
+                }
+            }
+
+            private fun insertSmartPair(open: String, close: String) {
+                val ic = service.currentInputConnection ?: return
+                if (isWordCharAfterCursor()) {
+                    ic.commitText(open, 1)
+                } else {
+                    ic.beginBatchEdit()
+                    ic.commitText(open + close, 1)
+                    ic.endBatchEdit()
+                    service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+                }
+            }
+
+            private fun shouldUseAsciiPunct(): Boolean {
+                val status = rime.run { statusCached }
+                return status.isAsciiMode || status.isAsciiPunct
+            }
+
+            private fun handleSmartParen() {
+                if (shouldUseAsciiPunct()) {
+                    insertSmartPair("(", ")")
+                } else {
+                    insertSmartPair("（", "）")
+                }
+            }
+
+            private fun handleSmartQuote(arg: String) {
+                if (arg != "cn" && shouldUseAsciiPunct()) {
+                    insertSmartPair("\"", "\"")
+                } else {
+                    insertSmartPair("“", "”")
+                }
+            }
+
+            private fun handleSmartPairOption(arg: String) {
+                if (arg.length >= 2) {
+                    insertSmartPair(arg.substring(0, 1), arg.substring(1, 2))
                 }
             }
 
@@ -202,6 +276,18 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
                 // for compatibility
                 if (arg == "剪贴" || arg == "clipboard") {
                     windowManager.attachWindow(ClipboardWindow(di))
+                    return
+                }
+                if (symbolPanelWindow.matchesQuery(arg)) {
+                    service.postRimeJob { clearComposition() }
+                    symbolPanelWindow.selectCategoryByQuery(arg)
+                    windowManager.attachWindow(SymbolPanelWindow)
+                    return
+                }
+                if (emojiPanelWindow.matchesQuery(arg)) {
+                    service.postRimeJob { clearComposition() }
+                    emojiPanelWindow.selectCategoryByQuery(arg)
+                    windowManager.attachWindow(EmojiPanelWindow)
                     return
                 }
                 val liquidTagList = theme.liquidKeyboard.getTagList()
@@ -212,6 +298,7 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
                 }
 
                 if (index >= 0) {
+                    service.postRimeJob { clearComposition() }
                     windowManager.attachWindow(LiquidWindow)
                     liquidWindow.setDataByIndex(index)
                 } else {
@@ -373,6 +460,16 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
                 keyEventCode: Int,
                 metaState: Int,
             ) {
+                if (keyEventCode == KeyEvent.KEYCODE_DEL &&
+                    (
+                        windowManager.isAttached(liquidWindow) ||
+                            windowManager.isAttached(symbolPanelWindow) ||
+                            windowManager.isAttached(emojiPanelWindow) ||
+                            keyboardWindow.isSymbolKeyboard()
+                        )
+                ) {
+                    service.markPanelBackspace()
+                }
                 // An uppercase letter key (e.g. from `{x: A}`) is passed to
                 // rime as the uppercase keysym with Shift, matching what a
                 // physical keyboard reports via the unicode char, so that
