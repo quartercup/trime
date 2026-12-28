@@ -267,16 +267,16 @@ class SymbolPanelWindow(di: DI) :
             isRepeatable = true
         }
 
-        // 左侧「返回」与左侧分类栏严格同宽，右侧 4 枚功能键与上方 4 列符号严格对齐
+        // 左侧「锁定」与左侧分类栏严格同宽，右侧 4 枚功能键（上翻 | 下翻 | 返回 | 退格）与上方 4 列符号严格对齐
         bar.add(
-            returnBtn,
+            lockBtn,
             LinearLayout.LayoutParams(railWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 rightMargin = gap
             },
         )
         val rightActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            listOf(lockBtn, upBtn, downBtn, bsBtn).forEachIndexed { idx, btn ->
+            listOf(upBtn, downBtn, returnBtn, bsBtn).forEachIndexed { idx, btn ->
                 add(
                     btn,
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
@@ -304,6 +304,11 @@ class SymbolPanelWindow(di: DI) :
             onClick = action
         }
 
+    private fun rippleTint(): Int {
+        val c = scope.colors.keyTextColor
+        return Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
+    }
+
     private fun updateLockAppearance() {
         if (!::lockIcon.isInitialized || !::lockBtn.isInitialized) return
         val radius = context.dp(6f)
@@ -315,7 +320,7 @@ class SymbolPanelWindow(di: DI) :
         )
         lockBtn.background = roundedRipple(
             if (isLocked) scope.colors.hilitedKeyBackColor else scope.colors.offKeyBackColor,
-            scope.colors.hilitedKeyBackColor,
+            rippleTint(),
             radius,
         )
     }
@@ -384,7 +389,7 @@ class SymbolPanelWindow(di: DI) :
         val radius = context.dp(6f)
         tabRail.background = roundedRipple(scope.colors.offKeyBackColor, Color.TRANSPARENT, radius)
         val actionBg = scope.colors.offKeyBackColor
-        val ripple = scope.colors.hilitedKeyBackColor
+        val ripple = rippleTint()
         listOf(returnBtn, upBtn, downBtn, bsBtn).forEach { btn ->
             btn.background = roundedRipple(actionBg, ripple, radius)
             btn.findViewWithTag<TextView>("text")?.setTextColor(scope.colors.keyTextColor)
@@ -437,7 +442,7 @@ class SymbolPanelWindow(di: DI) :
             )
             holder.container.background = roundedRipple(
                 if (active) scope.colors.hilitedKeyBackColor else Color.TRANSPARENT,
-                scope.colors.hilitedKeyBackColor,
+                rippleTint(),
                 radius,
             )
             holder.indicator.visibility = if (active) View.VISIBLE else View.INVISIBLE
@@ -484,7 +489,7 @@ class SymbolPanelWindow(di: DI) :
             holder.text.setTextColor(scope.colors.keyTextColor)
             holder.frame.background = roundedRipple(
                 scope.colors.keyBackColor,
-                scope.colors.hilitedKeyBackColor,
+                rippleTint(),
                 radius,
             )
             holder.frame.onClick = {

@@ -184,6 +184,11 @@ class EmojiPanelWindow(di: DI) :
         kaoCategories = kaoList
     }
 
+    private fun rippleTint(): Int {
+        val c = scope.colors.keyTextColor
+        return Color.argb(56, Color.red(c), Color.green(c), Color.blue(c))
+    }
+
     private fun roundedRipple(fillColor: Int, rippleColor: Int, radiusPx: Float): RippleDrawable {
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -477,7 +482,7 @@ class EmojiPanelWindow(di: DI) :
         returnText.setTextColor(scope.colors.keyTextColor)
         returnBtn.background = roundedRipple(
             scope.colors.keyBackColor,
-            scope.colors.hilitedKeyBackColor,
+            rippleTint(),
             context.dp(8f),
         )
         val bsBg = Color.argb(
@@ -486,7 +491,7 @@ class EmojiPanelWindow(di: DI) :
             Color.green(scope.colors.keyBackColor),
             Color.blue(scope.colors.keyBackColor),
         )
-        floatingBsBtn.background = roundedRipple(bsBg, scope.colors.hilitedKeyBackColor, context.dp(16f))
+        floatingBsBtn.background = roundedRipple(bsBg, rippleTint(), context.dp(16f))
         floatingBsIcon.setColorFilter(scope.colors.keyTextColor)
         updateTopBarColors()
         subTabAdapter.notifyDataSetChanged()
@@ -534,7 +539,7 @@ class EmojiPanelWindow(di: DI) :
             )
             holder.container.background = roundedRipple(
                 if (active) scope.colors.hilitedKeyBackColor else Color.TRANSPARENT,
-                scope.colors.hilitedKeyBackColor,
+                rippleTint(),
                 context.dp(10f),
             )
             holder.container.onClick = {
@@ -583,7 +588,7 @@ class EmojiPanelWindow(di: DI) :
                 holder.text.setPadding(0, 0, 0, 0)
                 holder.frame.background = roundedRipple(
                     Color.TRANSPARENT,
-                    scope.colors.hilitedKeyBackColor,
+                    rippleTint(),
                     context.dp(8f),
                 )
             } else {
@@ -594,7 +599,7 @@ class EmojiPanelWindow(di: DI) :
                 holder.text.setPadding(context.dp(6), context.dp(2), context.dp(6), context.dp(2))
                 holder.frame.background = roundedRipple(
                     scope.colors.keyBackColor,
-                    scope.colors.hilitedKeyBackColor,
+                    rippleTint(),
                     context.dp(6f),
                 )
             }

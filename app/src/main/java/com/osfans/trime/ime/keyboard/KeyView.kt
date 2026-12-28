@@ -7,12 +7,17 @@ package com.osfans.trime.ime.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.view.KeyEvent
 import com.mikepenz.iconics.IconicsDrawable
 import com.mikepenz.iconics.utils.sizeDp
@@ -188,6 +193,7 @@ class KeyView(
             } else {
                 key.onReleased()
             }
+            refreshDrawableState()
             invalidate()
         }
     }
@@ -261,9 +267,30 @@ class KeyView(
         )
     }
 
+    private var rippleInitialized = false
+    private var lastRippleColor = 0
+
+    private fun ensureKeyRipple() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val tc = key.getTextColor()
+        val rippleColor = Color.argb(56, Color.red(tc), Color.green(tc), Color.blue(tc))
+        if (rippleInitialized && lastRippleColor == rippleColor) return
+        lastRippleColor = rippleColor
+        rippleInitialized = true
+        val radius = key.roundCorner.takeIf { it > 0f }?.let { dp(it) } ?: dp(6f)
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(Color.WHITE)
+        }
+        val ripple = RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask)
+        foreground = InsetDrawable(ripple, paddingLeft, paddingTop, paddingRight, paddingBottom)
+    }
+
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         boundsValid = false
+        ensureKeyRipple()
     }
 
     override fun onDraw(canvas: Canvas) {
