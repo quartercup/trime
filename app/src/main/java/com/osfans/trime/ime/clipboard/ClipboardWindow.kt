@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -65,6 +66,10 @@ class ClipboardWindow(
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_WINDOW_LOCKED = "window_locked"
         private const val KEY_SPAN_COUNT = "view_span_count"
+
+        // 跨窗口/失焦持久化多选状态：除非用户主动点灭右侧多选按钮，否则失焦与切走后均保留选中项
+        private var persistedBatchMode: Boolean = false
+        private val persistedSelectedIds = LinkedHashSet<Int>()
     }
 
     override val flushBottom: Boolean = true
@@ -97,6 +102,8 @@ class ClipboardWindow(
     private lateinit var tagChipsRow: LinearLayout
     private var lastKnownTags: List<String> = emptyList()
 
+    private var lastClearHintMs: Long = 0L
+
     private fun activeTab(): Int =
         if (::clipboardLayout.isInitialized) clipboardLayout.viewPager.currentItem else 0
 
@@ -116,11 +123,16 @@ class ClipboardWindow(
     }
 
     override fun onSystemBack(): Boolean {
-        if (activeAdapter().batchMode) {
-            exitBatchMode()
-            return true
-        }
+        // 失焦/侧滑返回保留多选状态，仅当主动点灭右侧多选按钮时才退出多选
         return false
+    }
+
+    private fun syncBatchSelectionFrom(source: ClipboardAdapter) {
+        persistedSelectedIds.clear()
+        persistedSelectedIds.addAll(source.getSelectedIds())
+        val other = if (source === clipboardBeansAdapter) tagBeansAdapter else clipboardBeansAdapter
+        other.setSelectedIds(persistedSelectedIds)
+        updateBatchBarState()
     }
 
     private fun makeAdapter(): ClipboardAdapter = object : ClipboardAdapter(scope) {
@@ -142,7 +154,7 @@ class ClipboardWindow(
         }
 
         override fun onSelectionChanged() {
-            updateBatchBarState()
+            syncBatchSelectionFrom(this)
         }
 
         override fun onEdit(id: Int) {
@@ -343,19 +355,28 @@ class ClipboardWindow(
         )
     }
 
-    private fun enterBatchMode(initialId: Int? = null) {
-        val adapter = activeAdapter()
-        adapter.setBatchMode(true)
+    private fun enterBatchMode(initialId: Int? = null, animate: Boolean = true) {
+        persistedBatchMode = true
         if (initialId != null) {
-            adapter.toggleSelect(initialId)
+            if (!persistedSelectedIds.add(initialId)) {
+                persistedSelectedIds.remove(initialId)
+            }
         }
-        clipboardLayout.setBatchActive(true, animate = true)
-        clipboardLayout.setBarVisible(clipboardLayout.batchBar, true)
-        clipboardLayout.batchPasteOptionsBar.visibility = View.GONE
-        updateBatchBarState()
+        clipboardBeansAdapter.setBatchMode(true)
+        tagBeansAdapter.setBatchMode(true)
+        clipboardBeansAdapter.setSelectedIds(persistedSelectedIds)
+        tagBeansAdapter.setSelectedIds(persistedSelectedIds)
+        if (::clipboardLayout.isInitialized) {
+            clipboardLayout.setBatchActive(true, animate = animate)
+            clipboardLayout.setBarVisible(clipboardLayout.batchBar, true, animate = animate)
+            clipboardLayout.batchPasteOptionsBar.visibility = View.GONE
+            updateBatchBarState()
+        }
     }
 
     private fun exitBatchMode() {
+        persistedBatchMode = false
+        persistedSelectedIds.clear()
         clipboardBeansAdapter.setBatchMode(false)
         tagBeansAdapter.setBatchMode(false)
         if (::clipboardLayout.isInitialized) {
@@ -368,25 +389,26 @@ class ClipboardWindow(
     private fun updateBatchBarState() {
         if (!::clipboardLayout.isInitialized) return
         val adapter = activeAdapter()
-        val count = adapter.selectedCount()
+        val count = persistedSelectedIds.size
         clipboardLayout.batchDeleteBtn.text = if (count > 0) "删除($count)" else "删除"
         clipboardLayout.batchPasteBtn.text = if (count > 0) "粘贴($count)" else "粘贴"
-        val selectedIds = adapter.getSelectedIds().toSet()
-        val allPinned = selectedIds.isNotEmpty() && adapter.currentList
-            .filter { it.id in selectedIds }
-            .all { it.pinned }
+        val allPinned = persistedSelectedIds.isNotEmpty() && adapter.currentList
+            .filter { it.id in persistedSelectedIds }
+            .let { matched -> matched.isNotEmpty() && matched.all { it.pinned } }
         clipboardLayout.batchPinBtn.text = if (allPinned) "取消置顶" else "置顶"
     }
 
     private fun performBatchPaste(separator: String) {
-        val ids = activeAdapter().getSelectedIds()
+        val ids = persistedSelectedIds.toList()
         if (ids.isEmpty()) return
         service.lifecycleScope.launch {
             val beans = ClipboardHelper.getByIds(ids)
             val byId = beans.associateBy { it.id }
             val orderedTexts = ids.mapNotNull { byId[it]?.text }
             val merged = orderedTexts.joinToString(separator)
-            exitBatchMode()
+            if (::clipboardLayout.isInitialized) {
+                clipboardLayout.setBarVisible(clipboardLayout.batchPasteOptionsBar, false)
+            }
             commitAndMaybeReturn(merged)
         }
     }
@@ -449,7 +471,7 @@ class ClipboardWindow(
                 object : ViewPager2.OnPageChangeCallback() {
                     override fun onPageSelected(position: Int) {
                         statePrefs.edit().putInt(KEY_LAST_TAB, position).apply()
-                        if (activeAdapter().batchMode) exitBatchMode()
+                        if (persistedBatchMode) updateBatchBarState()
                     }
                 },
             )
@@ -488,14 +510,23 @@ class ClipboardWindow(
             }
         }
 
-        // 右侧竖列工具栏：固定 | 搜索 | 回顶 | 视图(1/2/3列) | 排序 | 多选(双勾) | 清空
-        railLockBtn.onClick = {
-            isWindowLocked = !isWindowLocked
-            statePrefs.edit().putBoolean(KEY_WINDOW_LOCKED, isWindowLocked).apply()
-            setWindowLocked(isWindowLocked, animate = true)
-        }
+        // 右侧竖列工具栏：搜索 | 排序方式 | 多选 | 视图 | 回到顶部 | 锁 | 删除（红+长按防手滑）
         railSearchBtn.onClick = {
             ClipboardSearchState.launch(context, activeTab())
+        }
+        railSortBtn.onClick = {
+            cycleSortOrder()
+        }
+        railBatchBtn.onClick = {
+            if (persistedBatchMode) {
+                exitBatchMode()
+            } else {
+                enterBatchMode()
+            }
+        }
+        railViewBtn.onClick = {
+            val next = if (spanCount >= 3) 1 else spanCount + 1
+            applySpanCount(next, animate = true)
         }
         railTopBtn.onClick = {
             activeRecycler().smoothScrollToPosition(0)
@@ -504,24 +535,25 @@ class ClipboardWindow(
                 .putInt(if (activeTab() == 0) KEY_SCROLL_OFF_0 else KEY_SCROLL_OFF_1, 0)
                 .apply()
         }
-        railViewBtn.onClick = {
-            val next = if (spanCount >= 3) 1 else spanCount + 1
-            applySpanCount(next, animate = true)
+        railLockBtn.onClick = {
+            isWindowLocked = !isWindowLocked
+            statePrefs.edit().putBoolean(KEY_WINDOW_LOCKED, isWindowLocked).apply()
+            setWindowLocked(isWindowLocked, animate = true)
         }
-        railSortBtn.onClick = {
-            cycleSortOrder()
-        }
-        railBatchBtn.onClick = {
-            if (activeAdapter().batchMode) {
-                exitBatchMode()
-            } else {
-                enterBatchMode()
+        // 防手滑：单击仅抖动提示，长按才弹出清空确认对话框
+        railClearBtn.onClick = {
+            shakeClearIcon()
+            val now = SystemClock.uptimeMillis()
+            if (now - lastClearHintMs >= 1600L) {
+                lastClearHintMs = now
+                Toast.makeText(context, "防误触：请长按删除按钮以清空剪贴板", Toast.LENGTH_SHORT).show()
             }
         }
-        railClearBtn.onClick = {
+        railClearBtn.setOnLongClickListener {
             promptDeleteAll {
                 ClipboardHelper.deleteAll(ClipboardHelper.haveUnpinned())
             }
+            true
         }
 
         // 批量粘贴分隔符快捷栏
@@ -529,7 +561,7 @@ class ClipboardWindow(
         pasteNewlineBtn.setOnClickListener { performBatchPaste("\n") }
         pasteJoinBtn.setOnClickListener { performBatchPaste("") }
         pasteRegexBtn.setOnClickListener {
-            val ids = activeAdapter().getSelectedIds()
+            val ids = persistedSelectedIds.toList()
             if (ids.isEmpty()) return@setOnClickListener
             ClipBatchPasteActivity.launch(context, ids.toIntArray(), activeTab())
         }
@@ -538,45 +570,48 @@ class ClipboardWindow(
         batchSelectAllBtn.setOnClickListener {
             val adapter = activeAdapter()
             val allIds = adapter.currentList.map { it.id }
-            if (adapter.selectedCount() >= allIds.size && allIds.isNotEmpty()) {
-                adapter.setSelectedIds(emptyList())
+            val allSelected = allIds.isNotEmpty() && allIds.all { it in persistedSelectedIds }
+            if (allSelected) {
+                persistedSelectedIds.removeAll(allIds.toSet())
             } else {
-                adapter.setSelectedIds(allIds)
+                persistedSelectedIds.addAll(allIds)
             }
+            clipboardBeansAdapter.setSelectedIds(persistedSelectedIds)
+            tagBeansAdapter.setSelectedIds(persistedSelectedIds)
             updateBatchBarState()
         }
 
         batchTagBtn.setOnClickListener {
-            val ids = activeAdapter().getSelectedIds()
+            val ids = persistedSelectedIds.toList()
             if (ids.isEmpty()) return@setOnClickListener
             ClipTagActivity.launchBatch(context, ids.toIntArray(), activeTab())
         }
 
         batchPinBtn.setOnClickListener {
             val adapter = activeAdapter()
-            val ids = adapter.getSelectedIds()
+            val ids = persistedSelectedIds.toList()
             if (ids.isEmpty()) return@setOnClickListener
             val idSet = ids.toSet()
-            val allPinned = adapter.currentList.filter { it.id in idSet }.all { it.pinned }
+            val allPinned = adapter.currentList.filter { it.id in idSet }.let { m ->
+                m.isNotEmpty() && m.all { it.pinned }
+            }
             service.lifecycleScope.launch {
                 if (allPinned) {
                     ClipboardHelper.unpinAll(ids)
                 } else {
                     ClipboardHelper.pinAll(ids)
                 }
-                exitBatchMode()
             }
         }
 
         batchPasteBtn.setOnClickListener {
-            val ids = activeAdapter().getSelectedIds()
-            if (ids.isEmpty()) return@setOnClickListener
+            if (persistedSelectedIds.isEmpty()) return@setOnClickListener
             val show = batchPasteOptionsBar.visibility != View.VISIBLE
             setBarVisible(batchPasteOptionsBar, show)
         }
 
         batchDeleteBtn.setOnClickListener {
-            val ids = activeAdapter().getSelectedIds()
+            val ids = persistedSelectedIds.toList()
             if (ids.isEmpty()) return@setOnClickListener
             val dialog = AlertDialog.Builder(context)
                 .setTitle("批量删除")
@@ -584,7 +619,10 @@ class ClipboardWindow(
                 .setPositiveButton(R.string.ok) { _, _ ->
                     service.lifecycleScope.launch {
                         ClipboardHelper.deleteByIds(ids)
-                        exitBatchMode()
+                        persistedSelectedIds.removeAll(ids.toSet())
+                        clipboardBeansAdapter.setSelectedIds(persistedSelectedIds)
+                        tagBeansAdapter.setSelectedIds(persistedSelectedIds)
+                        updateBatchBarState()
                     }
                 }
                 .setNegativeButton(R.string.cancel, null)
@@ -647,6 +685,11 @@ class ClipboardWindow(
         val startTab = if (initialTab in 0..1) initialTab else statePrefs.getInt(KEY_LAST_TAB, 0).coerceIn(0, 1)
         clipboardLayout.viewPager.setCurrentItem(startTab, false)
 
+        // 恢复失焦前保留的多选状态与已选项
+        if (persistedBatchMode) {
+            enterBatchMode(initialId = null, animate = false)
+        }
+
         // 检查是否有待执行的自定义批量粘贴文本
         ClipboardSearchState.consumePendingPasteText()?.let { pendingText ->
             commitAndMaybeReturn(pendingText)
@@ -697,7 +740,17 @@ class ClipboardWindow(
                 updateStatusBar(query, timeFilter.label, selectedTags, sort)
                 rebuildTagChips(allTags, selectedTags)
 
+                if (persistedBatchMode) {
+                    val existingIds = all.mapTo(HashSet(all.size)) { it.id }
+                    if (persistedSelectedIds.retainAll(existingIds)) {
+                        clipboardBeansAdapter.setSelectedIds(persistedSelectedIds)
+                        tagBeansAdapter.setSelectedIds(persistedSelectedIds)
+                    }
+                    updateBatchBarState()
+                }
+
                 clipboardBeansAdapter.submitList(mainList) {
+                    if (persistedBatchMode && activeTab() == 0) updateBatchBarState()
                     if (activeTab() == 0 && applyFocusScroll(clipboardPage.recyclerView, clipboardBeansAdapter, mainList)) {
                         restoredScrollTab0 = true
                     } else if (!restoredScrollTab0) {
@@ -706,6 +759,7 @@ class ClipboardWindow(
                     }
                 }
                 tagBeansAdapter.submitList(tagList) {
+                    if (persistedBatchMode && activeTab() == 1) updateBatchBarState()
                     if (activeTab() == 1 && applyFocusScroll(tagListView, tagBeansAdapter, tagList)) {
                         restoredScrollTab1 = true
                     } else if (!restoredScrollTab1) {
@@ -720,7 +774,7 @@ class ClipboardWindow(
     override fun onDetached() {
         saveScrollState(0, clipboardPage.recyclerView)
         saveScrollState(1, tagListView)
-        exitBatchMode()
+        // 不退出多选模式，失焦后保留原有选项直至主动点灭多选
         dataJob?.cancel()
     }
 

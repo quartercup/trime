@@ -342,7 +342,7 @@ class EmojiPanelWindow(di: DI) :
         bottomBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(6), context.dp(4), context.dp(6), context.dp(4))
+            setPadding(context.dp(6), context.dp(4), context.dp(6), context.dp(2))
             add(
                 returnBtn,
                 LinearLayout.LayoutParams(context.dp(52), matchParent).apply {
@@ -356,7 +356,7 @@ class EmojiPanelWindow(di: DI) :
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(scope.colors.keyboardBackColor)
             add(gridContainer, LinearLayout.LayoutParams(matchParent, 0, 1f))
-            add(bottomBar, LinearLayout.LayoutParams(matchParent, context.dp(38)))
+            add(bottomBar, LinearLayout.LayoutParams(matchParent, context.dp(36)))
         }
 
         applySelection()

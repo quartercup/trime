@@ -34,15 +34,15 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
 
     val viewPager = ViewPager2(context)
 
-    // 右侧竖列工具栏（始终通高贴底，不被底部批量栏挤压）：
-    // 固定 | 搜索 | 回顶 | 视图(1/2/3列) | 排序 | 多选(双勾) | 清空
+    // 右侧竖列工具栏（与底部批量栏像素级对齐底部，不被挤压）：
+    // 搜索 | 排序方式 | 多选 | 视图 | 回到顶部 | 锁 | 删除（红+防误触）
     val rightRail: LinearLayout
-    val railLockBtn: GestureFrame
     val railSearchBtn: GestureFrame
-    val railTopBtn: GestureFrame
-    val railViewBtn: GestureFrame
     val railSortBtn: GestureFrame
     val railBatchBtn: GestureFrame
+    val railViewBtn: GestureFrame
+    val railTopBtn: GestureFrame
+    val railLockBtn: GestureFrame
     val railClearBtn: GestureFrame
 
     // 批量粘贴分隔符快捷栏（放在左侧列底部，不挤走右侧工具栏）
@@ -93,6 +93,9 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
 
     init {
         orientation = HORIZONTAL
+        isBaselineAligned = false
+        // 统一父容器底边距为 2dp，保证左侧底部批量栏与右侧竖列工具栏底部严格像素级对齐
+        setPadding(0, 0, 0, context.dp(2))
 
         searchChip = makeChip()
         timeFilterChip = makeChip()
@@ -144,7 +147,8 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             val gap = context.dp(4)
-            setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(2))
+            // bottomPadding = 0，与 rightRail 共享父容器 2dp 底部贴边，按钮高度对齐右侧单键
+            setPadding(context.dp(4), context.dp(3), context.dp(4), 0)
             listOf(
                 batchSelectAllBtn,
                 batchTagBtn,
@@ -166,29 +170,29 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
             addView(statusBar, LayoutParams(matchParent, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(viewPager, LayoutParams(matchParent, 0, 1f))
             addView(batchPasteOptionsBar, LayoutParams(matchParent, context.dp(32)))
-            addView(batchBar, LayoutParams(matchParent, context.dp(38)))
+            addView(batchBar, LayoutParams(matchParent, context.dp(32)))
         }
 
-        railLockBtn = makeRailIconBtn(R.drawable.ic_baseline_lock_open_24)
         railSearchBtn = makeRailIconBtn(R.drawable.ic_baseline_search_24)
-        railTopBtn = makeRailIconBtn(R.drawable.ic_clip_scroll_top_24)
-        railViewBtn = makeRailIconBtn(R.drawable.ic_clip_view_1col_24)
         railSortBtn = makeRailIconBtn(R.drawable.ic_round_view_list_24)
         railBatchBtn = makeRailIconBtn(R.drawable.ic_clip_double_check_24)
+        railViewBtn = makeRailIconBtn(R.drawable.ic_clip_view_1col_24)
+        railTopBtn = makeRailIconBtn(R.drawable.ic_clip_pin_top_24)
+        railLockBtn = makeRailIconBtn(R.drawable.ic_baseline_lock_open_24)
         railClearBtn = makeRailIconBtn(R.drawable.ic_baseline_delete_sweep_24)
 
         val railGap = context.dp(3)
         rightRail = LinearLayout(context).apply {
             orientation = VERTICAL
-            // 底部贴边：bottom padding 设为 2dp
-            setPadding(0, context.dp(4), context.dp(4), context.dp(2))
+            // bottomPadding = 0，与 batchBar 共享父容器 2dp 底部贴边，严格像素级齐底
+            setPadding(0, context.dp(4), context.dp(4), 0)
             listOf(
-                railLockBtn,
                 railSearchBtn,
-                railTopBtn,
-                railViewBtn,
                 railSortBtn,
                 railBatchBtn,
+                railViewBtn,
+                railTopBtn,
+                railLockBtn,
                 railClearBtn,
             ).forEachIndexed { idx, btn ->
                 addView(
@@ -262,11 +266,38 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
         if (animate) popIcon(railViewBtn)
     }
 
-    fun setBarVisible(bar: View, visible: Boolean) {
+    fun shakeClearIcon() {
+        val iv = railClearBtn.findViewWithTag<ImageView>("icon") ?: return
+        iv.animate().cancel()
+        val dx = context.dp(3f)
+        iv.animate()
+            .translationX(-dx)
+            .setDuration(38L)
+            .withEndAction {
+                iv.animate()
+                    .translationX(dx)
+                    .setDuration(55L)
+                    .withEndAction {
+                        iv.animate()
+                            .translationX(0f)
+                            .setDuration(45L)
+                            .start()
+                    }
+                    .start()
+            }
+            .start()
+    }
+
+    fun setBarVisible(bar: View, visible: Boolean, animate: Boolean = true) {
         bar.animate().cancel()
         if (visible) {
-            if (bar.visibility == View.VISIBLE && bar.alpha >= 0.99f) return
+            if (bar.visibility == View.VISIBLE && bar.alpha >= 0.99f && bar.translationY == 0f) return
             bar.visibility = View.VISIBLE
+            if (!animate) {
+                bar.alpha = 1f
+                bar.translationY = 0f
+                return
+            }
             bar.alpha = 0f
             bar.translationY = context.dp(10f)
             bar.animate()
@@ -277,6 +308,12 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
                 .start()
         } else {
             if (bar.visibility != View.VISIBLE) return
+            if (!animate) {
+                bar.visibility = View.GONE
+                bar.alpha = 1f
+                bar.translationY = 0f
+                return
+            }
             bar.animate()
                 .alpha(0f)
                 .translationY(context.dp(8f))
@@ -305,14 +342,17 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
 
         listOf(
             railSearchBtn,
-            railTopBtn,
-            railViewBtn,
             railSortBtn,
-            railClearBtn,
+            railViewBtn,
+            railTopBtn,
         ).forEach { btn ->
             btn.applyFastRippleSurface(scope.colors.offKeyBackColor, rippleColor, r)
             btn.findViewWithTag<ImageView>("icon")?.setColorFilter(scope.colors.keyTextColor)
         }
+        // 删除按钮：红色图标 + 红色水波纹提示高危操作
+        railClearBtn.applyFastRippleSurface(scope.colors.offKeyBackColor, DANGER_RED, r)
+        railClearBtn.findViewWithTag<ImageView>("icon")?.setColorFilter(DANGER_RED)
+
         setWindowLocked(lockedState)
         setBatchActive(batchActiveState)
         setViewSpanCount(spanCountState)
@@ -338,5 +378,6 @@ class ClipboardLayout(context: Context, private val scope: ThemeScope) : LinearL
 
     companion object {
         private val SNAPPY_DECEL = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f)
+        private const val DANGER_RED = 0xFFEF5350.toInt()
     }
 }
